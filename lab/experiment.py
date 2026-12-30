@@ -77,8 +77,14 @@ def scenario(binpath, offset, adaptive, directory):
             {"ID":"gamma","Zones":[zones[3]],"Budget":20}]}))
         plan=None
         if adaptive:
+            before=app("dpctl/ct-get-limits","system@ovs-system")
+            preview=json.loads(run(binpath,"-mode","plan","-adaptive","-config",str(p)))
+            if before!=app("dpctl/ct-get-limits","system@ovs-system"):
+                raise RuntimeError("dry-run changed the snapshot")
             plan=json.loads(run(binpath,"-mode","apply","-adaptive","-config",str(p),
-                "-allow-lab-write","-journal",str(pathlib.Path(directory)/"journal.json")))
+                "-allow-lab-write","-journal",str(pathlib.Path(directory)/f"journal-{offset}.json")))
+            if preview!=plan:
+                raise RuntimeError("dry-run and apply plan differed")
         hot=exchange(clients[0],11000,10)
         healthy=[exchange(ns,11000,4) for ns in clients[2:]]
         sample=app("dpctl/ct-get-limits","system@ovs-system")
@@ -112,14 +118,18 @@ def main():
     if any(line.startswith("zone=") for line in initial.splitlines()):
         raise SystemExit("refusing existing explicit zone limits")
     with tempfile.TemporaryDirectory() as tmp:
-        static=scenario(binpath,0,False,tmp)
-        adaptive=scenario(binpath,1000,True,tmp)
+        trials=[]
+        for i in range(10):
+            # Separate zone IDs avoid reusing retained CT entries.
+            static=scenario(binpath,i*2000,False,tmp)
+            adaptive=scenario(binpath,i*2000+1000,True,tmp)
+            trials.append({"trial":i+1,"static":static,"adaptive":adaptive})
+            if static["hot_success"]!=2 or adaptive["hot_success"]!=10:
+                raise SystemExit(f"unexpected admission outcome in trial {i+1}")
+            if static["healthy_success"]!=[4,4] or adaptive["healthy_success"]!=[4,4]:
+                raise SystemExit(f"healthy tenant check failed in trial {i+1}")
         print(json.dumps({"kernel":run("uname","-r"),"ovs":run("ovs-vsctl","--version"),
-                          "static":static,"adaptive":adaptive},indent=2))
-        if static["hot_success"]!=2 or adaptive["hot_success"]!=10:
-            raise SystemExit("unexpected admission outcome")
-        if static["healthy_success"]!=[4,4] or adaptive["healthy_success"]!=[4,4]:
-            raise SystemExit("healthy tenant check failed")
+                          "trials":trials},indent=2))
 
 if __name__=="__main__":
     main()

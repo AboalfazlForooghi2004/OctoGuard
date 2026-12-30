@@ -45,3 +45,10 @@ go test -bench=. -benchmem ./internal/allocator
 
 See [research](docs/research.md), [design decision](docs/adr/0001-single-host.md)
 and [lab](lab/README.md). Apache-2.0. Research MVP; not production-ready.
+
+## Initial evidence
+
+[Measured OVS experiment and allocator benchmark](docs/results.md).
+A bounded single-host lab observed improved hot-zone admission with the same
+fixed aggregate tenant budget; this is not a global exhaustion or production
+reliability claim.

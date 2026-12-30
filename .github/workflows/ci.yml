@@ -13,7 +13,9 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race ./...
-      - run: go test -bench=. -benchmem ./internal/allocator | tee allocator-benchmark.txt
+      - run: |
+          set -o pipefail
+          go test -bench=. -benchmem ./internal/allocator | tee allocator-benchmark.txt
       - uses: actions/upload-artifact@v4
         with:
           name: allocator-benchmark

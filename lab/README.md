@@ -10,7 +10,7 @@ go build -o octoguard ./cmd/octoguard
 sudo env OCTOGUARD_DISPOSABLE_VM=1 python3 lab/experiment.py ./octoguard
 ```
 
-The experiment creates four isolated point-to-point OVS bridges, grouped into
+Each of ten paired trials creates four isolated point-to-point OVS bridges, grouped into
 three tenants (two zones for alpha). UDP echo exchanges warm both alpha zones
 with skewed occupancy. Compare static limits with an adaptive reconciliation
 on separate zone IDs; check new exchange success on the hot zone and both
@@ -21,7 +21,7 @@ limits already exist. The journal and raw JSON observations are printed.
 
 This demonstrates local zone admission/utilization, not saturation of the
 global kernel table, TCP session survival, or a full OpenStack benchmark.
-Repeat in fresh VMs with recorded software versions; use results only if the
+The ten trials use distinct zone IDs but share one disposable VM; repeat in fresh VMs for broader evidence. Use results only if the
 assertions pass. GitHub CI runs this as a separate privileged disposable-runner
 job if the hosted runner supports OVS. A runner lacking kernel support is a
 real validation failure, not a passing test.
