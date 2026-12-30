@@ -44,3 +44,31 @@ func Plan(capacity, reserve uint32, tenants []Tenant) ([]Limit, error) {
  sort.Slice(out,func(i,j int)bool{return out[i].Zone<out[j].Zone})
  return out,nil
 }
+
+// Adaptive redistributes each tenant's fixed budget according to observed
+// occupancy, reserving at least one entry per zone. It never borrows from other
+// tenants or proposes a limit below the supplied occupancy snapshot.
+func Adaptive(capacity, reserve uint32, tenants []Tenant, counts map[uint16]uint32) ([]Limit, error) {
+ base, err := Plan(capacity, reserve, tenants)
+ if err != nil { return nil, err }
+ groups := map[string][]int{}
+ for i, l := range base { groups[l.Tenant] = append(groups[l.Tenant], i) }
+ for _, t := range tenants {
+  indices := groups[t.ID]
+  var used uint64
+  for _, i := range indices {
+   n, ok := counts[base[i].Zone]
+   if !ok { return nil, fmt.Errorf("missing count for zone %d", base[i].Zone) }
+   if n == 0 { n = 1 }
+   base[i].Entries = n
+   used += uint64(n)
+  }
+  if used > uint64(t.Budget) { return nil, fmt.Errorf("tenant %s occupancy exceeds budget", t.ID) }
+  spare := uint32(uint64(t.Budget)-used)
+  for j,i := range indices {
+   base[i].Entries += spare/uint32(len(indices))
+   if uint32(j)<spare%uint32(len(indices)) { base[i].Entries++ }
+  }
+ }
+ return base,nil
+}

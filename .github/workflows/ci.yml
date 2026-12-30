@@ -13,3 +13,33 @@ jobs:
           cache: false
       - run: go vet ./...
       - run: go test -race ./...
+      - run: |
+          set -o pipefail
+          go test -bench=. -benchmem ./internal/allocator | tee allocator-benchmark.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: allocator-benchmark
+          path: allocator-benchmark.txt
+  ovs-lab:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y openvswitch-switch iproute2
+          sudo modprobe openvswitch
+          sudo systemctl start openvswitch-switch
+      - run: go build -o octoguard ./cmd/octoguard
+      - run: |
+          set -o pipefail
+          sudo env OCTOGUARD_DISPOSABLE_VM=1 python3 lab/experiment.py ./octoguard | tee ovs-results.json
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ovs-results
+          path: ovs-results.json

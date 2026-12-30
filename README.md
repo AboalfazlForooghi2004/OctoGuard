@@ -2,16 +2,53 @@
 
 **Fair connections. Resilient clouds.**
 
-Experimental tenant-aware connection tracking resource management for Linux, Open vSwitch and OpenStack.
+Experimental tenant-aware conntrack budget planner for standalone Linux OVS.
+OpenStack/OVN integration is a future goal, not a supported deployment.
 
-## Status
-Research prototype. No production safety or performance guarantees yet.
+## Scope
 
-## Problem
-Shared conntrack capacity can allow one tenant to affect others. Existing OVS zone limits are useful primitives but do not by themselves provide a shared project-wide budget.
+OctoGuard groups explicitly owned zones into fixed tenant budgets and plans
+static or occupancy-aware limits. Adaptive mode shares residual capacity inside
+a tenant, never borrows another tenant's budget. No active connection eviction.
 
-## Approach
-Start with a deterministic, offline quota planner, then validate OVS enforcement in an isolated VM. Never evict active connections automatically. Dynamic borrowing, distributed coordination and OVN integration are future work.
+## Quick start (disposable VM only)
+
+Requires Go 1.22+, Linux kernel OVS conntrack limit support and ovs-appctl.
+Provision the four example zones with nonzero explicit limits before workloads,
+using the lab script. No OVN or other limit manager may own this datapath.
+
+```sh
+go build -o octoguard ./cmd/octoguard
+./octoguard -mode inspect
+./octoguard -mode plan -config configs/example.json -adaptive
+sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /tmp/octoguard-plan.json
+```
+
+Plan never writes. Apply requires explicit lab acknowledgement and a new journal
+file; it checks current limits and counts, applies decreases first, verifies writes,
+and attempts rollback on errors. If rollback cannot be verified, inspect the
+journal and restore previous explicit limits manually only after checking ownership
+and occupancy. Never blindly replay a journal on a different datapath.
+
+No guarantee of isolation against unconfirmed allocation pressure, oversubscription,
+concurrent external writers, or host/process crashes. The policy's capacity and
+reserve are operator assumptions, not measured kernel capacity.
 
 ## Development
-Run `go test ./...` once the planner is installed. See `docs/design.md` for assumptions and validation gates.
+
+```sh
+go fmt ./...
+go vet ./...
+go test -race ./...
+go test -bench=. -benchmem ./internal/allocator
+```
+
+See [research](docs/research.md), [design decision](docs/adr/0001-single-host.md)
+and [lab](lab/README.md). Apache-2.0. Research MVP; not production-ready.
+
+## Initial evidence
+
+[Measured OVS experiment and allocator benchmark](docs/results.md).
+A bounded single-host lab observed improved hot-zone admission with the same
+fixed aggregate tenant budget; this is not a global exhaustion or production
+reliability claim.

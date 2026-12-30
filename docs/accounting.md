@@ -1,7 +1,9 @@
-# Read-only accounting
+# Accounting
 
-Run on a disposable Linux OVS host: `go run ./cmd/octoguard -datapath system@ovs-system`.
-
-The CLI reads zone limits and reported counts via ovs-appctl, with a five-second timeout. It does not change limits. The parser is based on the output example in https://mail.openvswitch.org/pipermail/ovs-dev/2020-December/378496.html and the command contract at https://www.openvswitch.org/support/dist-docs/ovs-dpctl.8.html.
-
-Reported zone counts are not proven equivalent to all kernel conntrack allocations. Missing zones must not be interpreted as zero usage. Compare against conntrack dumps and nf_conntrack_count in the lab before using these observations for enforcement. Output compatibility across OVS versions remains unverified.
+`octoguard -mode inspect` lists explicit zone overrides, not every used zone.
+The unfiltered output format and inherited-zone query behavior are verified
+against OVS v3.3.0 upstream system tests. For explicit query use
+`ovs-appctl dpctl/ct-get-limits system@ovs-system zone=101,102`.
+The parser rejects unexpected formats. Counts may differ from actual kernel
+allocations; no missing zone is treated as zero occupancy. Apply requires
+pre-existing explicit positive limits with exclusive ownership. See ADR 0001.
