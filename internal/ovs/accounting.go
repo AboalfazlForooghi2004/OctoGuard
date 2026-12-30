@@ -50,3 +50,37 @@ func ReadLimits(ctx context.Context, datapath string) (Snapshot,error) {
  if err!=nil{return Snapshot{},fmt.Errorf("read OVS limits: %w",err)}
  return ParseLimits(string(out))
 }
+
+// Backend addresses one standalone kernel datapath; OVN-managed limits are
+// intentionally outside the MVP's write scope.
+type Backend struct { Datapath string }
+
+func (b Backend) command(ctx context.Context, action string, args ...string) ([]byte,error) {
+ if !strings.HasPrefix(b.Datapath,"system@") || len(b.Datapath)<=7 { return nil,fmt.Errorf("explicit kernel datapath required") }
+ argv:=append([]string{action,b.Datapath},args...)
+ out,err:=exec.CommandContext(ctx,"ovs-appctl",argv...).CombinedOutput()
+ if err!=nil {return nil,fmt.Errorf("%s: %w: %s",action,err,strings.TrimSpace(string(out)))}
+ return out,nil
+}
+
+// Read returns explicit overrides when ids is empty, otherwise queries each
+// requested zone (including inherited limits). Missing rows are errors.
+func (b Backend) Read(ctx context.Context, ids []uint16) (Snapshot,error) {
+ args:=[]string{}
+ if len(ids)>0 {
+  parts:=make([]string,len(ids))
+  for i,z:=range ids {parts[i]=strconv.FormatUint(uint64(z),10)}
+  args=append(args,"zone="+strings.Join(parts,","))
+ }
+ out,err:=b.command(ctx,"dpctl/ct-get-limits",args...)
+ if err!=nil {return Snapshot{},err}
+ s,err:=ParseLimits(string(out));if err!=nil{return Snapshot{},err}
+ for _,z:=range ids {if _,ok:=s.Zones[z];!ok{return Snapshot{},fmt.Errorf("missing requested zone %d",z)}}
+ return s,nil
+}
+
+func (b Backend) Set(ctx context.Context, id uint16, limit uint32) error {
+ if limit==0 {return fmt.Errorf("zero means unlimited")}
+ _,err:=b.command(ctx,"dpctl/ct-set-limits",fmt.Sprintf("zone=%d,limit=%d",id,limit))
+ return err
+}

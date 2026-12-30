@@ -1,0 +1,9 @@
+{
+  "capacity": 100,
+  "reserve": 20,
+  "tenants": [
+    {"ID": "alpha", "Zones": [101, 102], "Budget": 40},
+    {"ID": "beta", "Zones": [201], "Budget": 20},
+    {"ID": "gamma", "Zones": [301], "Budget": 20}
+  ]
+}
