@@ -13,6 +13,7 @@ import (
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/allocator"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/reconcile"
+ "github.com/AboalfazlForooghi2004/OctoGuard/internal/transaction"
 )
 
 type policy struct {
@@ -23,11 +24,11 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","inspect, plan, or apply")
+ mode:=flag.String("mode","inspect","inspect, plan, apply, or recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
- journal:=flag.String("journal","","new recovery journal path (required for apply)")
+ journal:=flag.String("journal","","private recovery journal path (required for apply/recover)")
  flag.Parse()
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
@@ -36,13 +37,18 @@ func run() error {
   s,e:=backend.Read(ctx,nil);if e!=nil{return e}
   return json.NewEncoder(os.Stdout).Encode(s)
  }
- if *mode!="plan"&&*mode!="apply"{return fmt.Errorf("unknown mode")}
- if *mode=="apply" {
-  if !*lab||*journal==""{return fmt.Errorf("apply requires -allow-lab-write and a new -journal path")}
-  lock,e:=os.OpenFile("/run/lock/octoguard.lock",os.O_CREATE|os.O_RDWR,0600);if e!=nil{return e}
+ if *mode!="plan"&&*mode!="apply"&&*mode!="recover"{return fmt.Errorf("unknown mode")}
+ if *mode=="apply"||*mode=="recover" {
+  if os.Geteuid()!=0{return fmt.Errorf("write modes require root")}
+  if !*lab||*journal==""{return fmt.Errorf("write modes require -allow-lab-write and -journal")}
+  lock,e:=os.OpenFile("/run/octoguard.lock",os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW,0600);if e!=nil{return e}
   defer lock.Close()
   if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another OctoGuard apply is active: %w",e)}
   defer syscall.Flock(int(lock.Fd()),syscall.LOCK_UN)
+ }
+ if *mode=="recover" {
+  identity,e:=transaction.Identity();if e!=nil{return e}
+  return transaction.Recover(ctx,backend,*journal,identity,*dp)
  }
  f,e:=os.Open(*config);if e!=nil{return e};defer f.Close()
  var p policy
@@ -72,10 +78,7 @@ func run() error {
  report:=struct { Datapath string `json:"datapath"`; Desired []allocator.Limit `json:"desired"`; Changes []reconcile.Change `json:"changes"` }{*dp,desired,changes}
  if e=json.NewEncoder(os.Stdout).Encode(report);e!=nil{return e}
  if *mode=="plan"{return nil}
- j,e:=os.OpenFile(*journal,os.O_CREATE|os.O_EXCL|os.O_WRONLY,0600);if e!=nil{return e}
- e=json.NewEncoder(j).Encode(report)
- if e==nil{e=j.Sync()}
- ce:=j.Close();if e!=nil{return e};if ce!=nil{return ce}
- return reconcile.Apply(ctx,backend,changes)
+ identity,e:=transaction.Identity();if e!=nil{return e}
+ return transaction.Execute(ctx,backend,*journal,transaction.Journal{Identity:identity,Datapath:*dp,Baseline:explicit,Changes:changes})
 }
 func main(){if e:=run();e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)}}

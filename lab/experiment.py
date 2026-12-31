@@ -5,6 +5,9 @@ import os
 import pathlib
 import subprocess
 import sys
+import shutil
+import signal
+import shlex
 import tempfile
 import time
 
@@ -29,6 +32,47 @@ for port in range(int(sys.argv[1]),int(sys.argv[1])+int(sys.argv[2])):
 print(ok)
 """
     return int(run("ip","netns","exec",ns,"python3","-c",code,str(start),str(count)))
+
+def crash_recovery(binpath, policy, preview, directory):
+    """Kill the actual CLI after its first acknowledged OVS mutation."""
+    if not preview["changes"]:
+        raise RuntimeError("crash test requires a nonempty change plan")
+    shimdir = pathlib.Path(directory) / "shim"
+    shimdir.mkdir(mode=0o700)
+    real = shutil.which("ovs-appctl")
+    if not real:
+        raise RuntimeError("missing ovs-appctl")
+    shim = shimdir / "ovs-appctl"
+    shim.write_text("#!/bin/sh\n" + shlex.quote(real) + ' "$@"\n'
+                    'rc=$?\n'
+                    'if [ "$rc" -eq 0 ] && [ "$1" = "dpctl/ct-set-limits" ]; then\n'
+                    '    kill -KILL "$PPID"\n'
+                    'fi\nexit "$rc"\n')
+    shim.chmod(0o700)
+    journal = pathlib.Path(directory) / "crash.json"
+    env = dict(os.environ, PATH=str(shimdir) + os.pathsep + os.environ["PATH"])
+    result = subprocess.run([binpath, "-mode", "apply", "-adaptive", "-config", str(policy),
+                             "-allow-lab-write", "-journal", str(journal)],
+                            env=env, capture_output=True, text=True, timeout=40)
+    if result.returncode != -signal.SIGKILL:
+        raise RuntimeError(f"expected SIGKILL, got {result.returncode}: {result.stderr}")
+    pending = json.loads(journal.read_text())
+    if pending["state"] != "pending":
+        raise RuntimeError("missing durable pending transaction")
+    intermediate = json.loads(run(binpath, "-mode", "inspect"))
+    first = preview["changes"][0]
+    if intermediate["Zones"][str(first["zone"])]["Limit"] != first["after"]:
+        raise RuntimeError("first real OVS write did not take effect")
+    run(binpath, "-mode", "recover", "-allow-lab-write", "-journal", str(journal))
+    recovered = json.loads(run(binpath, "-mode", "inspect"))
+    if recovered["Default"] != pending["baseline"]["Default"] or {
+        k: v["Limit"] for k, v in recovered["Zones"].items()
+    } != {k: v["Limit"] for k, v in pending["baseline"]["Zones"].items()}:
+        raise RuntimeError("recovery did not restore the full baseline")
+    if json.loads(journal.read_text())["state"] != "rolled_back":
+        raise RuntimeError("recovery was not durably finalized")
+    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True}
+
 
 def scenario(binpath, offset, adaptive, directory):
     zones=[101+offset,102+offset,201+offset,301+offset]
@@ -76,11 +120,14 @@ def scenario(binpath, offset, adaptive, directory):
             {"ID":"beta","Zones":[zones[2]],"Budget":20},
             {"ID":"gamma","Zones":[zones[3]],"Budget":20}]}))
         plan=None
+        crash=None
         if adaptive:
             before=app("dpctl/ct-get-limits","system@ovs-system")
             preview=json.loads(run(binpath,"-mode","plan","-adaptive","-config",str(p)))
             if before!=app("dpctl/ct-get-limits","system@ovs-system"):
                 raise RuntimeError("dry-run changed the snapshot")
+            if offset == 1000:
+                crash = crash_recovery(binpath, p, preview, directory)
             plan=json.loads(run(binpath,"-mode","apply","-adaptive","-config",str(p),
                 "-allow-lab-write","-journal",str(pathlib.Path(directory)/f"journal-{offset}.json")))
             if preview!=plan:
@@ -90,7 +137,7 @@ def scenario(binpath, offset, adaptive, directory):
         sample=app("dpctl/ct-get-limits","system@ovs-system")
         return {"adaptive":adaptive,"warmup_success":warm,"hot_success":hot,
                 "hot_attempts":10,"healthy_success":healthy,"healthy_attempts_each":4,
-                "zone_snapshot":sample,"plan":plan}
+                "zone_snapshot":sample,"plan":plan,"crash_recovery":crash}
     finally:
         for proc in processes:
             proc.terminate()
