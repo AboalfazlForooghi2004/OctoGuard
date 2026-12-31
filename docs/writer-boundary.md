@@ -19,3 +19,12 @@ must use a narrowly scoped service identity and a control-plane integration
 that enforces authorized port/field mutation server-side, with audited
 recovery. The lab marker is not evidence of actual isolation on an arbitrary
 machine; do not deploy this helper on production.
+
+The broker and its child no longer depend on the hosted runner's general
+/usr/local/bin directory. Enrollment copies the exact lab binaries into
+a root-private executable directory and the child uses only that PATH and
+a fixed working directory. The helper path is /usr/libexec; trusted
+directory permissions are checked without weakening the original gate.
+Failures return a fixed phase name and root-only diagnostics; only
+static audit events may be uploaded. This is not protection against a
+compromised root, build runner, or system dynamic loader.
