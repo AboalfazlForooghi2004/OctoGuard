@@ -77,6 +77,13 @@ if sudo env OS_AUTH_TOKEN="$foreign_token" OS_NETWORK_ENDPOINT="$OS_NETWORK_ENDP
   echo "unrelated real project token unexpectedly accepted" >&2; exit 1
 fi
 grep -E 'Neutron port lookup status (403|404)|not an eligible|ownership or placement mismatch' live-rbac.log
+# Force actual Neutron regeneration of the LSP options; the native quota
+# must persist without any OctoGuard reapply. A name edit changes revision.
+for p in "$p1" "$p2"; do
+  (unset OS_AUTH_TOKEN OS_NETWORK_ENDPOINT; openstack port set --name "octoguard-lifecycle-$p" "$p")
+  [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 30 ]]
+done
+run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-after-port-update.json
 # Source-built OVN has its own DevStack service. While stopped no plan may
 # claim local convergence; restart and verify the applied native limits.
 sudo systemctl is-active --quiet devstack@ovn-controller.service
