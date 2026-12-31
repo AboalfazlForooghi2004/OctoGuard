@@ -6,6 +6,7 @@ import (
  "fmt"
  "reflect"
  "sort"
+ "strconv"
  "strings"
 
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
@@ -67,9 +68,39 @@ func(d DB) binding(ctx context.Context,id string,chassis Row)(Row,error){
  return r,nil
 }
 
+// validateCAS independently enforces the write boundary, including recovery.
+func validateCAS(before,after []Row)error{
+ if len(before)==0||len(before)!=len(after)||len(before)>256{return fmt.Errorf("invalid CAS cardinality")}
+ seen:=map[string]bool{}
+ for i,b:=range before{
+  a:=after[i]
+  for _,r:=range []Row{b,a}{
+   if len(r)!=len(nbColumns){return fmt.Errorf("invalid CAS row columns")}
+   for _,c:=range nbColumns{if _,ok:=r[c];!ok{return fmt.Errorf("missing CAS column")}}
+   name,ok:=r["name"].(string);if !ok||name==""||r["type"]!=""{return fmt.Errorf("not an ordinary CAS port")}
+   if _,err:=mapValues(r["external_ids"]);err!=nil{return fmt.Errorf("invalid CAS external IDs")}
+  }
+  id,err:=uuid(b["_uuid"]);if err!=nil||seen[id]{return fmt.Errorf("invalid or duplicate CAS UUID")}
+  seen[id]=true
+  for _,c:=range []string{"_uuid","name","type","external_ids"}{
+   if !reflect.DeepEqual(b[c],a[c]){return fmt.Errorf("CAS changes immutable field %s",c)}
+  }
+  bm,err:=mapValues(b["options"]);if err!=nil{return err}
+  am,err:=mapValues(a["options"]);if err!=nil{return err}
+  for _,m:=range []map[string]string{bm,am}{
+   n,err:=strconv.ParseUint(m["ct-zone-limit"],10,32)
+   if err!=nil||n==0{return fmt.Errorf("CAS requires positive explicit quota")}
+   delete(m,"ct-zone-limit")
+  }
+  if !reflect.DeepEqual(bm,am){return fmt.Errorf("CAS changes unrelated options")}
+ }
+ return nil
+}
+
 // CAS uses one atomic OVSDB transaction: exact full-row waits precede all
 // updates. Only the options map is replaced; unrelated keys are preserved.
 func(d DB) CAS(ctx context.Context,before,after []Row)error{
+ if err:=validateCAS(before,after);err!=nil{return err}
  ops:=[]Row{}
  for _,r:=range before{
   ops=append(ops,Row{"op":"wait","table":"Logical_Switch_Port","where":[][]any{{"_uuid","==",r["_uuid"]}},"columns":nbColumns,"until":"==","rows":[]Row{r},"timeout":0})
