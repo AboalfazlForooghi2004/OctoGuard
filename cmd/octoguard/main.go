@@ -7,13 +7,13 @@ import (
  "fmt"
  "io"
  "os"
+ "os/signal"
  "syscall"
  "time"
 
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/allocator"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovn"
- "github.com/AboalfazlForooghi2004/OctoGuard/internal/reconcile"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/transaction"
 )
 
@@ -25,11 +25,13 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","inspect, ovn-inspect, preflight, plan, apply, or recover")
+ mode:=flag.String("mode","inspect","inspect, ovn-inspect, preflight, plan, shadow, apply, or recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
  journal:=flag.String("journal","/var/lib/octoguard-lab/transaction.json","fixed host-wide journal path")
+ samples:=flag.Int("samples",10,"number of read-only shadow samples")
+ interval:=flag.Duration("interval",5*time.Second,"read-only shadow sample interval")
  flag.Parse()
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
@@ -47,7 +49,7 @@ func run() error {
   s,e:=backend.Read(ctx,nil);if e!=nil{return e}
   return json.NewEncoder(os.Stdout).Encode(s)
  }
- if *mode!="plan"&&*mode!="apply"&&*mode!="recover"{return fmt.Errorf("unknown mode")}
+ if *mode!="plan"&&*mode!="shadow"&&*mode!="apply"&&*mode!="recover"{return fmt.Errorf("unknown mode")}
  if *mode=="apply"||*mode=="recover" {
   if os.Geteuid()!=0{return fmt.Errorf("write modes require root")}
   if !*lab||*journal!="/var/lib/octoguard-lab/transaction.json"{return fmt.Errorf("write modes require -allow-lab-write and the fixed host-wide journal path")}
@@ -72,6 +74,10 @@ func run() error {
  if e=dec.Decode(&extra);e!=io.EOF{return fmt.Errorf("policy must contain one JSON object")}
  if len(p.Tenants)==0{return fmt.Errorf("empty policy")}
  desired,e:=allocator.Plan(p.Capacity,p.Reserve,p.Tenants);if e!=nil{return e}
+ if *mode=="shadow" {
+  watch,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM);defer stop()
+  return shadow(watch,backend,p,*dp,*adaptive,*samples,*interval,os.Stdout,ovs.ReadKernelCapacity)
+ }
  explicit,e:=backend.Read(ctx,nil);if e!=nil{return e}
  if *mode=="apply" {
   k,e:=ovs.ReadKernelCapacity();if e!=nil{return e}
@@ -85,16 +91,10 @@ func run() error {
    if total>uint64(t.Budget){return fmt.Errorf("existing tenant %s limits exceed budget; stage changes manually",t.ID)}
   }
  }
- if *adaptive {
-  counts:=map[uint16]uint32{}
-  for id,z:=range explicit.Zones{counts[id]=z.Count}
-  desired,e=allocator.Adaptive(p.Capacity,p.Reserve,p.Tenants,counts);if e!=nil{return e}
- }
- changes,e:=reconcile.Build(explicit,desired,p.Capacity-p.Reserve);if e!=nil{return e}
- report:=struct { Datapath string `json:"datapath"`; Desired []allocator.Limit `json:"desired"`; Changes []reconcile.Change `json:"changes"` }{*dp,desired,changes}
+ report,e:=makePlan(p,explicit,*dp,*adaptive);if e!=nil{return e}
  if e=json.NewEncoder(os.Stdout).Encode(report);e!=nil{return e}
  if *mode=="plan"{return nil}
  identity,e:=transaction.Identity();if e!=nil{return e}
- return transaction.Execute(ctx,backend,*journal,transaction.Journal{Identity:identity,Datapath:*dp,Baseline:explicit,Changes:changes})
+ return transaction.Execute(ctx,backend,*journal,transaction.Journal{Identity:identity,Datapath:*dp,Baseline:explicit,Changes:report.Changes})
 }
 func main(){if e:=run();e!=nil{fmt.Fprintln(os.Stderr,e);os.Exit(1)}}

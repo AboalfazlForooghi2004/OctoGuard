@@ -78,7 +78,7 @@ def crash_recovery(binpath, policy, preview, directory):
         raise RuntimeError("recovery did not restore the full baseline")
     if json.loads(journal.read_text())["state"] != "rolled_back":
         raise RuntimeError("recovery was not durably finalized")
-    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True, "ovn_marker_write_denied": True, "pending_apply_denied": True}
+    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True, "ovn_marker_write_denied": True, "pending_apply_denied": True, "shadow_read_only": True}
 
 
 def tcp_ping(client):
@@ -168,6 +168,11 @@ for _ in sys.stdin:
             before=app("dpctl/ct-get-limits","system@ovs-system")
             preview=json.loads(run(binpath,"-mode","plan","-adaptive","-config",str(p)))
             if offset == 1000:
+                samples=run(binpath,"-mode","shadow","-adaptive","-config",str(p),"--samples","2","--interval","1s").splitlines()
+                if len(samples)!=2 or any(json.loads(s).get("plan")!=preview for s in samples):
+                    raise RuntimeError("shadow plan differs from dry-run")
+                if before!=app("dpctl/ct-get-limits","system@ovs-system"):
+                    raise RuntimeError("shadow changed the snapshot")
                 # Known OVN marker must fail closed without changing any limit.
                 run("ovs-vsctl", "set", "Open_vSwitch", ".", "external_ids:ovn-remote=tcp:127.0.0.1:6642")
                 try:

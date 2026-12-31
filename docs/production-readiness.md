@@ -43,9 +43,9 @@ between observations can defeat the safety checks.
 | Actual process crash after a real OVS write | CI SIGKILL drill |
 | Known OVN ownership marker is denied | CI drill |
 | Full global conntrack pressure and non-OVS traffic | Missing |
-| Established TCP/NAT preservation during churn | Missing |
-| Stable rate-limited controller | Missing |
-| Authoritative OVN/Neutron mapping and lifecycle integration | Read-only local discovery; tenant mapping and integration tests missing |
+| Established TCP/NAT preservation during churn | 20/20 TCP checks in bounded CI; NAT and churn missing |
+| Stable rate-limited controller | Bounded read-only shadow mode; autonomous writer missing |
+| Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN 24.03.8 discovery tested; authoritative tenant mapping and lifecycle tests missing |
 | Concurrent management ownership and restart/reboot tests | Missing |
 | Independent kernel/OVS compatibility matrix and soak | Missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |
@@ -66,3 +66,10 @@ owner before enabling writes. No credentials are needed in this repository.
   https://github.com/openvswitch/ovs/blob/v3.3.0/vswitchd/vswitch.ovsschema
 - OVN 24.03 controller uses dynamic zone allocation and ovn-remote configuration:
   https://github.com/ovn-org/ovn/blob/v24.03.0/controller/ovn-controller.c
+
+### OVN version boundary
+
+Native `ct-zone-limit` is documented in OVN 25.03 but not in the checked
+24.03.0 or 24.03.6 upstream NB documentation. The Ubuntu 24.04 lab exercises
+discovery only. See [ADR 0002](adr/0002-ovn-ownership.md) for the intended
+control-plane design; no fallback to direct datapath writes is allowed.

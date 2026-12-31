@@ -23,12 +23,13 @@ go build -o octoguard ./cmd/octoguard
 # On an OVN chassis, read-only opaque allocation keys (not tenant IDs):
 ./octoguard -mode ovn-inspect
 ./octoguard -mode plan -config configs/example.json -adaptive
+./octoguard -mode shadow -config configs/example.json -adaptive -samples 10 -interval 5s
 sudo install -d -m 0700 /var/lib/octoguard-lab
 sudo ./octoguard -mode preflight
 sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /var/lib/octoguard-lab/transaction.json
 ```
 
-Plan never writes. Apply requires explicit lab acknowledgement and the fixed host-wide journal
+Plan and shadow never write; shadow emits bounded JSON-line observations for a pilot. Apply requires explicit lab acknowledgement and the fixed host-wide journal
 file in a private directory. It checks all explicit limits, known OVSDB
 ownership markers and kernel headroom, applies decreases first, verifies writes,
 and attempts guarded rollback on errors. Use `-mode recover` with the same
