@@ -4,7 +4,7 @@ set -euo pipefail
 bin="$(realpath "${1:?binary}")"
 script="$(realpath lab/pressure-guest.py)"
 sudo apt-get update
-sudo apt-get install -y --no-install-recommends qemu-system-x86 libvirt-daemon-system libvirt-clients virtinst cloud-image-utils qemu-utils
+sudo apt-get install -y --no-install-recommends qemu-system-x86 libvirt-daemon-system libvirt-clients virtinst cloud-image-utils qemu-utils dnsmasq-base
 sudo systemctl start libvirtd
 dir="$(mktemp -d)"
 img=/var/lib/libvirt/images/octoguard-pressure
