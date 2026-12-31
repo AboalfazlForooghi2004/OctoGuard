@@ -9,6 +9,7 @@ import shutil
 import signal
 import shlex
 import select
+from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import time
 
@@ -89,7 +90,7 @@ def tcp_ping(client):
         raise RuntimeError("established TCP connection did not survive")
 
 
-def scenario(binpath, offset, adaptive, directory):
+def scenario(binpath, offset, adaptive, directory, scale=1):
     zones=[101+offset,102+offset,201+offset,301+offset]
     bridges=[]
     namespaces=[]
@@ -121,7 +122,7 @@ def scenario(binpath, offset, adaptive, directory):
             for src,dst in [(cp,sp),(sp,cp)]:
                 for transport in ("udp","tcp"):
                     run("ovs-ofctl","add-flow",br,f"priority=100,in_port={src},{transport},actions=ct(commit,zone={z}),output:{dst}")
-            app("dpctl/ct-set-limits","system@ovs-system",f"zone={z},limit=20")
+            app("dpctl/ct-set-limits","system@ovs-system",f"zone={z},limit={20*scale}")
             limits.append(z)
             server="import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('10.77.0.2',9000))\nwhile True:\n d,a=s.recvfrom(1024);s.sendto(d,a)"
             processes.append(subprocess.Popen(["ip","netns","exec",s,"python3","-c",server]))
@@ -154,14 +155,14 @@ for _ in sys.stdin:
             stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
         processes.append(client)
         tcp_ping(client)
-        warm=[exchange(ns,10000,n) for ns,n in zip(clients,[18,2,2,2])]
-        if warm!=[18,2,2,2]:
+        warm=[exchange(ns,10000,n) for ns,n in zip(clients,[18*scale,2*scale,2*scale,2*scale])]
+        if warm!=[18*scale,2*scale,2*scale,2*scale]:
             raise RuntimeError(f"baseline warmup failed: {warm}")
         p=pathlib.Path(directory)/f"policy-{offset}.json"
-        p.write_text(json.dumps({"capacity":100,"reserve":20,"tenants":[
-            {"ID":"alpha","Zones":zones[:2],"Budget":40},
-            {"ID":"beta","Zones":[zones[2]],"Budget":20},
-            {"ID":"gamma","Zones":[zones[3]],"Budget":20}]}))
+        p.write_text(json.dumps({"capacity":100*scale,"reserve":20*scale,"tenants":[
+            {"ID":"alpha","Zones":zones[:2],"Budget":40*scale},
+            {"ID":"beta","Zones":[zones[2]],"Budget":20*scale},
+            {"ID":"gamma","Zones":[zones[3]],"Budget":20*scale}]}))
         plan=None
         crash=None
         if adaptive:
@@ -193,12 +194,20 @@ for _ in sys.stdin:
                 "-allow-lab-write"))
             if preview!=plan:
                 raise RuntimeError("dry-run and apply plan differed")
-        hot=exchange(clients[0],11000,10)
-        healthy=[exchange(ns,11000,4) for ns in clients[2:]]
+        # A hot workload and both healthy tenants submit connections at the
+        # same time. Each namespace has a bounded number of attempts.
+        start=time.monotonic()
+        with ThreadPoolExecutor(max_workers=3) as pool:
+            hot_f=pool.submit(exchange,clients[0],11000,10*scale)
+            healthy_f=[pool.submit(exchange,ns,11000,4*scale) for ns in clients[2:]]
+            hot=hot_f.result()
+            healthy=[f.result() for f in healthy_f]
+        elapsed=time.monotonic()-start
         tcp_ping(client)
         sample=app("dpctl/ct-get-limits","system@ovs-system")
         return {"adaptive":adaptive,"warmup_success":warm,"hot_success":hot,
-                "hot_attempts":10,"healthy_success":healthy,"healthy_attempts_each":4,
+                "hot_attempts":10*scale,"healthy_success":healthy,"healthy_attempts_each":4*scale,
+                "concurrent_request_seconds":elapsed,
                 "zone_snapshot":sample,"plan":plan,"crash_recovery":crash,"established_tcp_survived":True}
     finally:
         for proc in processes:
@@ -238,8 +247,14 @@ def main():
                 raise SystemExit(f"unexpected admission outcome in trial {i+1}")
             if static["healthy_success"]!=[4,4] or adaptive["healthy_success"]!=[4,4]:
                 raise SystemExit(f"healthy tenant check failed in trial {i+1}")
+        stress_static=scenario(binpath,20000,False,tmp,scale=10)
+        stress_adaptive=scenario(binpath,21000,True,tmp,scale=10)
+        if stress_static["hot_success"]!=20 or stress_adaptive["hot_success"]!=100:
+            raise SystemExit("unexpected scaled admission outcome")
+        if any(s["healthy_success"]!=[40,40] for s in (stress_static,stress_adaptive)):
+            raise SystemExit("scaled healthy tenant check failed")
         print(json.dumps({"kernel":run("uname","-r"),"ovs":run("ovs-vsctl","--version"),
-                          "trials":trials},indent=2))
+                          "trials":trials,"stress":{"static":stress_static,"adaptive":stress_adaptive}},indent=2))
     shutil.rmtree(JOURNAL.parent)  # only the directory created by this successful lab
 
 if __name__=="__main__":
