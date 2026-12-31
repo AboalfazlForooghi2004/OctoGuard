@@ -70,4 +70,40 @@ sudo python3 - <<'PY2'
 import json
 assert json.load(open("/var/lib/octoguard-lab/ovn-transaction.json"))["State"]=="committed"
 PY2
-printf '%s\n' 'REAL_KEYSTONE_NEUTRON_NOVA_OVN_NATIVE_APPLY=true' | tee live-result.txt
+# Real project-scoped token from an unrelated non-admin project.
+foreign_token="$(cd /opt/stack/devstack; set +u; unset OS_AUTH_TOKEN OS_NETWORK_ENDPOINT; source openrc demo demo; openstack token issue -f value -c id)"
+echo "::add-mask::$foreign_token"
+if sudo env OS_AUTH_TOKEN="$foreign_token" OS_NETWORK_ENDPOINT="$OS_NETWORK_ENDPOINT" "$bin" -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-rbac.log 2>&1; then
+  echo "unrelated real project token unexpectedly accepted" >&2; exit 1
+fi
+grep -E 'Neutron port lookup status (403|404)|not an eligible|ownership or placement mismatch' live-rbac.log
+# Force actual Neutron regeneration of the LSP options; the native quota
+# must persist without any OctoGuard reapply. A name edit changes revision.
+for p in "$p1" "$p2"; do
+  (unset OS_AUTH_TOKEN OS_NETWORK_ENDPOINT; openstack port set --name "octoguard-lifecycle-$p" "$p")
+  [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 30 ]]
+done
+run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-after-port-update.json
+# Source-built OVN has its own DevStack service. While stopped no plan may
+# claim local convergence; restart and verify the applied native limits.
+sudo systemctl is-active --quiet devstack@ovn-controller.service
+sudo systemctl stop devstack@ovn-controller.service
+if run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-down.log 2>&1; then
+  sudo systemctl start devstack@ovn-controller.service
+  echo "plan accepted with OVN controller stopped" >&2; exit 1
+fi
+sudo systemctl start devstack@ovn-controller.service
+# Capture actual post-restart convergence evidence without changing limits.
+for i in $(seq 1 60); do
+  if run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-restored.json 2>/dev/null; then break; fi
+  sleep 2
+done
+if ! run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-restored.json; then
+  sudo ovn-appctl -t ovn-controller ct-zone-list || true
+  sudo ovs-appctl dpctl/ct-get-limits system@ovs-system || true
+  for p in "$p1" "$p2"; do sudo ovn-nbctl get Logical_Switch_Port "$p" options || true; done
+  sudo journalctl -u devstack@ovn-controller.service --no-pager -n 150 || true
+  exit 1
+fi
+for p in "$p1" "$p2"; do [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 30 ]]; done
+printf '%s\n' 'REAL_KEYSTONE_NEUTRON_NOVA_OVN_NATIVE_APPLY=true' 'REAL_NEUTRON_CROSS_PROJECT_TOKEN_DENIED=true' 'REAL_OVN_CONTROLLER_RESTART_RECOVERED=true' | tee live-result.txt

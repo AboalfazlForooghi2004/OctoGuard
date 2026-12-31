@@ -53,7 +53,7 @@ jobs:
       - run: go build -o octoguard ./cmd/octoguard
       - run: |
           set -o pipefail
-          sudo env OCTOGUARD_DISPOSABLE_VM=1 python3 lab/experiment.py ./octoguard | tee ovs-results.json
+          sudo env OCTOGUARD_DISPOSABLE_VM=1 OCTOGUARD_SOAK_SECONDS=${{ matrix.os == 'ubuntu-26.04' && '120' || '0' }} python3 lab/experiment.py ./octoguard | tee ovs-results.json
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -95,3 +95,5 @@ jobs:
             ovn-native-capabilities.json
             ovn-write-plan.json
             ovn-write-applied.json
+            mobility-*.json
+            mobility-*.log

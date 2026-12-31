@@ -8,7 +8,7 @@ network endpoint and pre-issued scoped token (no credentials in policy or
 journal). It requires HTTPS except explicit loopback lab mode, refuses
 redirects, and validates project, revision, owner, binding host, VIF type,
 status and an empty binding profile. The NB logical port name must equal the
-Neutron port ID; its Neutron revision and owner external IDs must match.
+Neutron port ID; its Neutron revision, project, device owner and binding host external IDs must match.
 The SB binding must be up on the local chassis alone (no additional/requested
 additional chassis). Local CT zone mapping and existing positive native NB
 limit must already converge. Routers, NAT, non-compute, unknown and migrating

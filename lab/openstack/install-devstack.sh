@@ -74,3 +74,51 @@ for db in ovnnb_db.sock ovnsb_db.sock; do
   sudo test ! -e "/var/run/ovn/$db"
   sudo ln -s "/usr/local/var/run/ovn/$db" "/var/run/ovn/$db"
 done
+
+# OctoGuard qualification overlay. Neutron regenerates the complete LSP
+# options map on port updates. Preserve only the independently managed
+# native CT limit; never preserve arbitrary stale binding options.
+# This is a lab dependency, not an upstream-supported deployment mechanism.
+python3 - <<'PY'
+from pathlib import Path
+import py_compile
+p = Path("/opt/stack/neutron/neutron/plugins/ml2/drivers/ovn/mech_driver/ovsdb/commands.py")
+s = p.read_text()
+start = s.index("class SetLSwitchPortCommand(")
+end = s.index("\nclass ", start + 1)
+part = s[start:end]
+anchor = "        for col, val in columns.items():\n            setattr(port, col, val)\n"
+assert part.count(anchor) == 1, "Unsupported Neutron command layout"
+replacement = """        # OctoGuard lab: preserve native quota across Neutron port updates.
+        # Verify the original map in the same IDL transaction so concurrent
+        # NB CAS updates cause a retry, not a lost update.
+        if ('options' in columns and
+                getattr(port, 'type', '') == '' and
+                columns.get('type', '') == ''):
+            port.verify('options')
+            current_options = dict(port.options)
+            new_options = dict(columns['options'])
+            if 'ct-zone-limit' in current_options:
+                new_options.setdefault('ct-zone-limit',
+                                       current_options['ct-zone-limit'])
+            columns['options'] = new_options
+
+""" + anchor
+p.write_text(s[:start] + part.replace(anchor, replacement) + s[end:])
+py_compile.compile(str(p), doraise=True)
+PY
+git -C /opt/stack/neutron rev-parse HEAD | tee "$GITHUB_WORKSPACE/neutron-revision.txt"
+git -C /opt/stack/neutron diff --check
+git -C /opt/stack/neutron diff -- neutron/plugins/ml2/drivers/ovn/mech_driver/ovsdb/commands.py > "$GITHUB_WORKSPACE/neutron-quota-overlay.patch"
+# Restart all Neutron server-side writers to load the same implementation.
+sudo systemctl restart devstack@neutron-api.service devstack@neutron-periodic-workers.service devstack@neutron-rpc-server.service devstack@neutron-ovn-maintenance-worker.service
+(
+  set +u
+  source /opt/stack/devstack/openrc admin admin
+  set -u
+  for i in $(seq 1 60); do
+    if openstack port list -f value >/dev/null 2>&1; then exit 0; fi
+    sleep 2
+  done
+  exit 1
+)

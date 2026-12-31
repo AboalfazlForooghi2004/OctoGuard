@@ -4,6 +4,7 @@ import (
  "context"
  "encoding/json"
  "testing"
+ "github.com/AboalfazlForooghi2004/OctoGuard/internal/neutron"
 )
 
 func TestCASWaitsBeforeUpdates(t *testing.T){
@@ -27,4 +28,20 @@ func TestValidateRejectsOverlap(t *testing.T){
  id:="00000000-0000-0000-0000-000000000001"
  p:=Policy{Capacity:100,Reserve:20,Tenants:[]Tenant{{Project:"a",Ports:[]string{id},Budget:40},{Project:"b",Ports:[]string{id},Budget:40}}}
  if validate(p)==nil{t.Fatal("accepted duplicate ownership")}
+}
+
+func TestVerifyExternalIDs(t *testing.T){
+ r:=int64(7)
+ n:=neutron.Port{Project:"project-a",Host:"host-a",Owner:"compute:nova",Revision:&r}
+ good:=map[string]string{"neutron:revision_number":"7","neutron:device_owner":"compute:nova","neutron:project_id":"project-a","neutron:host_id":"host-a"}
+ if err:=verifyExternalIDs(good,n);err!=nil{t.Fatal(err)}
+ for k,v:=range good{
+  delete(good,k)
+  if verifyExternalIDs(good,n)==nil{t.Fatalf("missing %s accepted",k)}
+  good[k]="foreign"
+  if verifyExternalIDs(good,n)==nil{t.Fatalf("mismatched %s accepted",k)}
+  good[k]=v
+ }
+ n.Revision=nil
+ if verifyExternalIDs(good,n)==nil{t.Fatal("missing Neutron revision accepted")}
 }
