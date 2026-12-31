@@ -24,7 +24,7 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","inspect, plan, apply, or recover")
+ mode:=flag.String("mode","inspect","inspect, preflight, plan, apply, or recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
@@ -32,7 +32,12 @@ func run() error {
  flag.Parse()
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
- backend:=ovs.Backend{Datapath:*dp}
+ backend:=ovs.Backend{Datapath:*dp,GuardWrites:true}
+ if *mode=="preflight" {
+  if e:=ovs.GuardStandalone(ctx);e!=nil{return e}
+  k,e:=ovs.ReadKernelCapacity();if e!=nil{return e}
+  return json.NewEncoder(os.Stdout).Encode(k)
+ }
  if *mode=="inspect" {
   s,e:=backend.Read(ctx,nil);if e!=nil{return e}
   return json.NewEncoder(os.Stdout).Encode(s)
@@ -45,6 +50,7 @@ func run() error {
   defer lock.Close()
   if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another OctoGuard apply is active: %w",e)}
   defer syscall.Flock(int(lock.Fd()),syscall.LOCK_UN)
+  if e=ovs.GuardStandalone(ctx);e!=nil{return e}
  }
  if *mode=="recover" {
   identity,e:=transaction.Identity();if e!=nil{return e}
@@ -60,6 +66,8 @@ func run() error {
  desired,e:=allocator.Plan(p.Capacity,p.Reserve,p.Tenants);if e!=nil{return e}
  explicit,e:=backend.Read(ctx,nil);if e!=nil{return e}
  if *mode=="apply" {
+  k,e:=ovs.ReadKernelCapacity();if e!=nil{return e}
+  if e=k.Check(p.Capacity,p.Reserve);e!=nil{return e}
   // All explicit overrides must be owned; unmanaged traffic and the default
   // limit still require separately provisioned headroom.
   if len(explicit.Zones)!=len(desired){return fmt.Errorf("apply requires exactly the configured explicit zones")}

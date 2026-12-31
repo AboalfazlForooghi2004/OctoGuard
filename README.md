@@ -21,14 +21,19 @@ using the lab script. No OVN or other limit manager may own this datapath.
 go build -o octoguard ./cmd/octoguard
 ./octoguard -mode inspect
 ./octoguard -mode plan -config configs/example.json -adaptive
-sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /tmp/octoguard-plan.json
+sudo install -d -m 0700 /var/lib/octoguard-lab
+sudo ./octoguard -mode preflight
+sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /var/lib/octoguard-lab/operation.json
 ```
 
 Plan never writes. Apply requires explicit lab acknowledgement and a new journal
-file; it checks current limits and counts, applies decreases first, verifies writes,
-and attempts rollback on errors. If rollback cannot be verified, inspect the
-journal and restore previous explicit limits manually only after checking ownership
-and occupancy. Never blindly replay a journal on a different datapath.
+file in a private directory. It checks all explicit limits, known OVSDB
+ownership markers and kernel headroom, applies decreases first, verifies writes,
+and attempts guarded rollback on errors. Use `-mode recover` with the same
+journal and explicit lab acknowledgement after an interruption. Never run
+another apply until a pending operation is resolved. Recovery refuses drift,
+terminal journals and unsafe occupancy. See the [production readiness gates
+and recovery runbook](docs/production-readiness.md).
 
 No guarantee of isolation against unconfirmed allocation pressure, oversubscription,
 concurrent external writers, or host/process crashes. The policy's capacity and

@@ -71,7 +71,7 @@ def crash_recovery(binpath, policy, preview, directory):
         raise RuntimeError("recovery did not restore the full baseline")
     if json.loads(journal.read_text())["state"] != "rolled_back":
         raise RuntimeError("recovery was not durably finalized")
-    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True}
+    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True, "ovn_marker_write_denied": True}
 
 
 def scenario(binpath, offset, adaptive, directory):
@@ -124,6 +124,19 @@ def scenario(binpath, offset, adaptive, directory):
         if adaptive:
             before=app("dpctl/ct-get-limits","system@ovs-system")
             preview=json.loads(run(binpath,"-mode","plan","-adaptive","-config",str(p)))
+            if offset == 1000:
+                # Known OVN marker must fail closed without changing any limit.
+                run("ovs-vsctl", "set", "Open_vSwitch", ".", "external_ids:ovn-remote=tcp:127.0.0.1:6642")
+                try:
+                    denied=subprocess.run([binpath,"-mode","apply","-adaptive","-config",str(p),
+                        "-allow-lab-write","-journal",str(pathlib.Path(directory)/"denied.json")],
+                        capture_output=True,text=True,timeout=40)
+                    if denied.returncode == 0 or "external orchestrator marker" not in denied.stderr:
+                        raise RuntimeError(f"ownership guard did not refuse OVN: {denied.stderr}")
+                    if before != app("dpctl/ct-get-limits","system@ovs-system"):
+                        raise RuntimeError("refused operation changed limits")
+                finally:
+                    run("ovs-vsctl", "remove", "Open_vSwitch", ".", "external_ids", "ovn-remote")
             if before!=app("dpctl/ct-get-limits","system@ovs-system"):
                 raise RuntimeError("dry-run changed the snapshot")
             if offset == 1000:
