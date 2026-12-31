@@ -3,7 +3,7 @@
 **Fair connections. Resilient clouds.**
 
 Experimental tenant-aware conntrack budget planner for standalone Linux OVS.
-OpenStack/OVN integration is a future goal, not a supported deployment.
+OpenStack/OVN writes are unsupported. Experimental read-only local OVN zone discovery is available.
 
 ## Scope
 
@@ -20,15 +20,22 @@ using the lab script. No OVN or other limit manager may own this datapath.
 ```sh
 go build -o octoguard ./cmd/octoguard
 ./octoguard -mode inspect
+# On an OVN chassis, read-only opaque allocation keys (not tenant IDs):
+./octoguard -mode ovn-inspect
 ./octoguard -mode plan -config configs/example.json -adaptive
-sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /tmp/octoguard-plan.json
+./octoguard -mode shadow -config configs/example.json -adaptive -samples 10 -interval 5s
+sudo install -d -m 0700 /var/lib/octoguard-lab
+sudo ./octoguard -mode preflight
+sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /var/lib/octoguard-lab/transaction.json
 ```
 
-Plan never writes. Apply requires explicit lab acknowledgement and a new journal
-file; it checks current limits and counts, applies decreases first, verifies writes,
-and attempts rollback on errors. If rollback cannot be verified, inspect the
-journal and restore previous explicit limits manually only after checking ownership
-and occupancy. Never blindly replay a journal on a different datapath.
+Plan and shadow never write; shadow emits bounded JSON-line observations for a pilot. Apply requires explicit lab acknowledgement and the fixed host-wide journal
+file in a private directory. It checks all explicit limits, known OVSDB
+ownership markers and kernel headroom, applies decreases first, verifies writes,
+and attempts guarded rollback on errors. Use `-mode recover` with the same
+journal and explicit lab acknowledgement after an interruption. New apply operations are blocked until a pending operation is resolved. Terminal journals are archived. Recovery refuses drift,
+terminal journals and unsafe occupancy. See the [production readiness gates
+and recovery runbook](docs/production-readiness.md).
 
 No guarantee of isolation against unconfirmed allocation pressure, oversubscription,
 concurrent external writers, or host/process crashes. The policy's capacity and

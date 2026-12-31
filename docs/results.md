@@ -31,3 +31,20 @@ a population-wide performance advantage.
 Observed 6,560 iterations, 171,398 ns/op, 135,122 B/op, 883 allocations/op.
 This measures planning only, not OVS operations or packet throughput.
 [Raw benchmark artifact](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/52770115721/artifacts/18248203357).
+
+## Production-hardening lab evidence (2026-12-31)
+
+- [Run 52929850834](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/52929850834):
+  ten paired OVS admission trials, static 20/100, adaptive 100/100; all 20
+  established TCP checks passed (one per scenario). A real acknowledged OVS
+  write was followed by SIGKILL, then recovery restored all baseline limits.
+  An unresolved pending transaction blocked another apply. An OVN marker
+  blocked standalone writes. Both Go test matrices passed (1.27.5 and 1.26.12
+  as logged by the runner).
+- [OVN discovery job 163870754853](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/52930164623/job/163870754853):
+  OVN 24.03.8, observed local allocations `og-lsp=1`, `og-switch_snat=2`,
+  `og-switch_dnat=3`. All were inherited, limit 0, count 0. No OVS zone limit
+  changed. Standalone preflight refused the active OVN configuration.
+
+These are bounded CI lab results, not a production soak, NAT traffic test,
+migration test, or definitive global saturation/isolation benchmark.

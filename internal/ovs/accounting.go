@@ -53,7 +53,7 @@ func ReadLimits(ctx context.Context, datapath string) (Snapshot,error) {
 
 // Backend addresses one standalone kernel datapath; OVN-managed limits are
 // intentionally outside the MVP's write scope.
-type Backend struct { Datapath string }
+type Backend struct { Datapath string; GuardWrites bool }
 
 func (b Backend) command(ctx context.Context, action string, args ...string) ([]byte,error) {
  if !strings.HasPrefix(b.Datapath,"system@") || len(b.Datapath)<=7 { return nil,fmt.Errorf("explicit kernel datapath required") }
@@ -81,6 +81,7 @@ func (b Backend) Read(ctx context.Context, ids []uint16) (Snapshot,error) {
 
 func (b Backend) Set(ctx context.Context, id uint16, limit uint32) error {
  if limit==0 {return fmt.Errorf("zero means unlimited")}
+ if b.GuardWrites {if err:=GuardStandalone(ctx);err!=nil{return err}}
  _,err:=b.command(ctx,"dpctl/ct-set-limits",fmt.Sprintf("zone=%d,limit=%d",id,limit))
  return err
 }
