@@ -5,6 +5,20 @@ set -euo pipefail
 sudo -n true
 sudo apt-get update
 sudo apt-get check
+# Hosted Noble includes PGDG's postgresql-common, but DevStack's distro
+# postgresql-server-dev-all requires the exact Ubuntu common version.
+# The lab uses MySQL; remove only the conflicting preinstalled DB packages
+# on this fresh, disposable runner. Do not modify real infrastructure.
+if dpkg-query -W -f='${Version}' postgresql-common 2>/dev/null | grep -q pgdg; then
+  sudo tee /etc/apt/preferences.d/octoguard-no-pgdg >/dev/null <<'PIN'
+Package: *
+Pin: version *pgdg*
+Pin-Priority: -1
+PIN
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get purge -y postgresql-common postgresql-client-common
+  sudo apt-get update
+  sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y postgresql-server-dev-all
+fi
 sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/stack
 [[ ! -e /opt/stack/devstack ]]
 git clone --depth 1 --branch stable/2026.2 https://opendev.org/openstack/devstack.git /opt/stack/devstack
