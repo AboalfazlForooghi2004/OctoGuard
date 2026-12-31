@@ -2,10 +2,13 @@
 package neutron
 
 import (
+ "bytes"
  "context"
+ "crypto/tls"
  "encoding/json"
  "fmt"
  "io"
+ "net"
  "net/http"
  "net/url"
  "path"
@@ -35,7 +38,13 @@ func New(endpoint,token string,lab bool)(*Client,error){
  if u.Scheme!="https"&&!(lab&&u.Scheme=="http"&&(u.Hostname()=="127.0.0.1"||u.Hostname()=="::1")){return nil,fmt.Errorf("Neutron requires HTTPS (loopback HTTP lab only)")}
  apiPath:=strings.TrimRight(u.Path,"/")
  if u.RawPath!=""||path.Clean(apiPath)!=apiPath||!strings.HasSuffix(apiPath,"/v2.0")||token==""{return nil,fmt.Errorf("explicit Neutron /v2.0 endpoint and token required")}
- return &Client{endpoint:strings.TrimRight(endpoint,"/"),token:token,http:&http.Client{Timeout:10*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
+ if len(token)>16384||strings.ContainsAny(token," \t\r\n"){return nil,fmt.Errorf("invalid Neutron token format")}
+ // Never inherit a proxy, permissive TLS configuration or redirect policy
+ // from a privileged caller. Credentials go only to the configured endpoint.
+ transport:=&http.Transport{DialContext:(&net.Dialer{Timeout:5*time.Second,KeepAlive:30*time.Second}).DialContext,
+  TLSClientConfig:&tls.Config{MinVersion:tls.VersionTLS12},TLSHandshakeTimeout:5*time.Second,
+  ResponseHeaderTimeout:5*time.Second,IdleConnTimeout:30*time.Second,MaxIdleConnsPerHost:2}
+ return &Client{endpoint:strings.TrimRight(endpoint,"/"),token:token,http:&http.Client{Transport:transport,Timeout:10*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
 }
 func (c *Client) Get(ctx context.Context,id string)(Port,error){
  if !ValidID(id){return Port{},fmt.Errorf("invalid Neutron port UUID")}
@@ -45,7 +54,10 @@ func (c *Client) Get(ctx context.Context,id string)(Port,error){
  defer res.Body.Close()
  if res.StatusCode!=200{return Port{},fmt.Errorf("Neutron port lookup status %d",res.StatusCode)}
  var v struct{Port Port `json:"port"`}
- d:=json.NewDecoder(io.LimitReader(res.Body,1<<20))
+ const maxBody=1<<20
+ raw,e:=io.ReadAll(io.LimitReader(res.Body,maxBody+1))
+ if e!=nil||len(raw)>maxBody{return Port{},fmt.Errorf("Neutron port response exceeds size limit or is unreadable")}
+ d:=json.NewDecoder(bytes.NewReader(raw))
  if e=d.Decode(&v);e!=nil{return Port{},fmt.Errorf("invalid Neutron port response")}
  var extra any;if d.Decode(&extra)!=io.EOF{return Port{},fmt.Errorf("trailing Neutron data")}
  p:=v.Port
