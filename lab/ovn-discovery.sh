@@ -60,6 +60,13 @@ for i in $(seq 1 15); do
   sleep 1
 done
 echo "NATIVE_NB_LIMIT_CONVERGED=$observed"
+"$bin" -mode capabilities -ovn-native-port og-lsp | tee ovn-native-capabilities.json
+python3 - "$observed" <<'PY2'
+import json,sys
+r=json.load(open("ovn-native-capabilities.json"))
+assert r["ovn_native_limit"]["state"] == ("observed-converged" if sys.argv[1]=="true" else "unknown"),r
+assert r["lab_write"]["state"]!="eligible",r
+PY2
 if [[ "${OCTOGUARD_EXPECT_NATIVE_NB:-}" == 1 && "$observed" != true ]]; then
   echo "Expected native NB limit did not converge" >&2
   exit 1

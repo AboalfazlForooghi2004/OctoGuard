@@ -15,6 +15,7 @@ func TestProbeSelection(t *testing.T){
 		{"legacy schema","","both","standalone-ovs",true,true,false,true,true},
 		{"ovn","ovn-remote","both","ovn-read-only",true,true,true,true,false},
 		{"ovn unavailable","ovn-remote","both","blocked",true,true,false,true,false},
+        {"active controller","","both","ovn-read-only",true,true,true,true,false},
 		{"neutron","neutron:owner","both","ovs-read-only",true,true,false,true,false},
 		{"bad schema","","both","blocked",false,true,false,true,false},
 		{"missing set","","read","standalone-ovs",true,true,false,true,false},
@@ -41,7 +42,8 @@ func TestProbeSelection(t *testing.T){
 					cmds:="The available commands are:\n  list-commands\n  dpctl/ct-get-limits [dp]\n"
 					if tc.commands=="both"{cmds+="  dpctl/ct-set-limits [dp]\n"}
 					return []byte(cmds),nil
-				case "ovn-appctl":return []byte("OVN 24.03"),nil
+				case "ovn-appctl":
+                    if tc.marker=="ovn-remote"||tc.name=="active controller"{return []byte("OVN 24.03"),nil};return nil,errors.New("controller unavailable")
 				default:t.Fatal("unexpected command",cmd);return nil,nil
 				}
 			}

@@ -133,6 +133,12 @@ func InspectOwnership(ctx context.Context,run CommandRunner)(Ownership,error){
 	o.Schema=schema
 	// Known external ownership is already a conclusive denial.
 	if o.Kind!="standalone-candidate"{return o,nil}
+	// A responsive local OVN controller is positive ownership evidence even
+	// if external_ids were removed. Failure is not proof of absence; the
+	// explicit lab exclusivity acknowledgement is still required.
+	if raw,e:=run(ctx,"ovn-appctl","-t","ovn-controller","version");e==nil&&strings.TrimSpace(string(raw))!=""{
+		o.Kind="ovn";o.Reason="active local OVN controller detected";return o,nil
+	}
 	columns:="ct_zones";if schema.CTDefaultLimit{columns+=",ct_zone_default_limit"}
 	raw,err=query(columns,"Datapath");if err!=nil{return Ownership{},err}
 	reason,err:=datapathOwner(raw,schema.CTDefaultLimit);if err!=nil{return Ownership{},err}

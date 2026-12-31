@@ -90,3 +90,4 @@ jobs:
             ovn-capabilities.json
             ovn-auto.json
             ovn-native-observation.json
+            ovn-native-capabilities.json

@@ -31,6 +31,7 @@ func run() error {
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
  journal:=flag.String("journal","/var/lib/octoguard-lab/transaction.json","fixed host-wide journal path")
+ nativePort:=flag.String("ovn-native-port","","optional local logical port for read-only NB/local limit comparison in capabilities mode")
  samples:=flag.Int("samples",10,"number of read-only shadow samples")
  interval:=flag.Duration("interval",5*time.Second,"read-only shadow sample interval")
  flag.Parse()
@@ -38,7 +39,13 @@ func run() error {
  defer cancel()
  backend:=ovs.Backend{Datapath:*dp,GuardWrites:true}
  probe:=func()compat.Report{return compat.Probe(ctx,*dp,ovs.RunCommand,backend.Read,ovs.ReadKernelCapacity,ovn.List)}
- if *mode=="capabilities" {return json.NewEncoder(os.Stdout).Encode(probe())}
+ if *mode=="capabilities" {
+  report:=probe()
+  if *nativePort!=""&&report.ReadBackend=="ovn-read-only"{
+   report.OVNNativeLimit=compat.ProbeNativePort(ctx,*nativePort,ovs.RunCommand,backend,ovn.List)
+  }
+  return json.NewEncoder(os.Stdout).Encode(report)
+ }
  if *mode=="auto-inspect" {
   report:=probe()
   switch report.ReadBackend {
