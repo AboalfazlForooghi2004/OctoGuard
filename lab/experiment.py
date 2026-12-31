@@ -226,7 +226,7 @@ for _ in sys.stdin:
                 while time.monotonic()<deadline:
                     # Fresh hot source ports; healthy tenants continuously
                     # exchange traffic on their own small bounded flow set.
-                    h=pool.submit(exchange,clients[0],12000+rounds*10,10)
+                    h=pool.submit(exchange,clients[0],12000+(rounds%5000)*10,10)
                     hs=[pool.submit(exchange,ns,10000,4) for ns in clients[2:]]
                     hot_admitted+=h.result()
                     hot_attempted+=10
@@ -286,8 +286,8 @@ def main():
                 raise SystemExit(f"healthy tenant check failed in trial {i+1}")
         stress_static=scenario(binpath,20000,False,tmp,scale=10)
         soak_seconds=int(os.environ.get("OCTOGUARD_SOAK_SECONDS","0"))
-        if soak_seconds!=0 and not 30<=soak_seconds<=300:
-            raise SystemExit("soak duration must be 30..300 seconds, or 0")
+        if soak_seconds!=0 and not 30<=soak_seconds<=1800:
+            raise SystemExit("soak duration must be 30..1800 seconds, or 0")
         stress_adaptive=scenario(binpath,21000,True,tmp,scale=10,soak_seconds=soak_seconds)
         if stress_static["hot_success"]!=20 or stress_adaptive["hot_success"]!=100:
             raise SystemExit("unexpected scaled admission outcome")
