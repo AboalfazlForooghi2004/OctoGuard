@@ -136,11 +136,17 @@ sudo tee -a /root/.ssh/known_hosts < "$dir/both-hostkeys" >/dev/null
 scp "${sshopt[@]}" "$dir/both-hostkeys" "stack@$guest:/opt/stack/og-migration-hostkeys"
 remote 'install -d -m 0700 ~/.ssh; cat /opt/stack/og-migration-hostkeys >> ~/.ssh/known_hosts; sudo tee -a /root/.ssh/known_hosts < /opt/stack/og-migration-hostkeys >/dev/null'
 uri='qemu+ssh://root@%s/system?keyfile=/opt/stack/og-migration-key'
-sudo crudini --set /etc/nova/nova.conf libvirt live_migration_uri "$uri"
-sudo crudini --set /etc/nova/nova.conf libvirt live_migration_inbound_addr 192.168.244.1
-sudo crudini --set /etc/nova/nova.conf libvirt live_migration_tunnelled false
-sudo crudini --set /etc/nova/nova.conf vnc server_listen 127.0.0.1
-remote "sudo crudini --set /etc/nova/nova.conf libvirt live_migration_uri '$uri'; sudo crudini --set /etc/nova/nova.conf libvirt live_migration_inbound_addr '$guest'; sudo crudini --set /etc/nova/nova.conf libvirt live_migration_tunnelled false; sudo crudini --set /etc/nova/nova.conf vnc server_listen 127.0.0.1"
+# DevStack starts nova-compute with nova-cpu.conf, not nova.conf.
+# Verify the actual systemd invocation before changing the lab configuration.
+sudo systemctl show -p ExecStart --value devstack@n-cpu.service | grep -F -- '--config-file /etc/nova/nova-cpu.conf'
+remote "sudo systemctl show -p ExecStart --value devstack@n-cpu.service | grep -F -- '--config-file /etc/nova/nova-cpu.conf'"
+sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_uri "$uri"
+sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_inbound_addr 192.168.244.1
+sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_tunnelled false
+sudo crudini --set /etc/nova/nova-cpu.conf vnc server_listen 127.0.0.1
+remote "sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_uri '$uri'; sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_inbound_addr '$guest'; sudo crudini --set /etc/nova/nova-cpu.conf libvirt live_migration_tunnelled false; sudo crudini --set /etc/nova/nova-cpu.conf vnc server_listen 127.0.0.1"
+[[ "$(sudo crudini --get /etc/nova/nova-cpu.conf libvirt live_migration_uri)" == "$uri" ]]
+[[ "$(remote 'sudo crudini --get /etc/nova/nova-cpu.conf libvirt live_migration_uri')" == "$uri" ]]
 # Resolve the exact Nova migration peer hostnames on each node.
 source_name="$(openstack compute service list --service nova-compute -f value -c Host | grep -Fxv og-compute-b | head -n1)"
 [[ "$source_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
