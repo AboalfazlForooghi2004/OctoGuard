@@ -44,7 +44,7 @@ between observations can defeat the safety checks.
 | Full global conntrack pressure and non-OVS traffic | Missing |
 | Established TCP/NAT preservation during churn | 20/20 TCP checks in bounded CI; NAT and churn missing |
 | Stable rate-limited controller | Bounded read-only shadow mode; autonomous writer missing |
-| Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN discovery; authenticated Neutron API adapter and explicit ownership checks implemented; real Neutron and lifecycle tests missing |
+| Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN discovery; real Keystone/Neutron/Nova single-chassis native apply passed [CI run 52981542862](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/52981542862); multi-chassis and Nova lifecycle remain separate gates |
 | Concurrent management ownership and restart/reboot tests | Missing |
 | Independent kernel/OVS compatibility matrix and soak | Ubuntu 22.04/24.04/26.04 CI compatibility matrix; production soak remains missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |
@@ -72,3 +72,15 @@ Native `ct-zone-limit` is documented in OVN 25.03 but not in the checked
 24.03.0 or 24.03.6 upstream NB documentation. The Ubuntu 24.04 lab exercises
 discovery only. See [ADR 0002](adr/0002-ovn-ownership.md) for the restricted
 control-plane design; no fallback to direct datapath writes is allowed.
+
+## Qualification increment
+
+The enhanced qualification workflow tests actual OVN two-chassis binding
+overlap and relocation in isolated network namespaces on a disposable VM,
+with a Neutron API contract fixture. This is not a Nova live migration, nor
+independent physical compute hosts. The real OpenStack job separately tests
+foreign project credentials and controller restart. Bounded synthetic OVS
+soak records actual admissions, established TCP continuity and observed
+kernel conntrack peak. It deliberately does not exhaust the global kernel
+table. Results must be compared with the artifacts, not inferred from the
+presence of tests. Production writes remain lab-only.

@@ -1,0 +1,55 @@
+name: Isolated global pressure and extended OVS soak
+on:
+  push:
+    branches: [feat/pressure-nat-soak, release/qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  isolated-pressure:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      OCTOGUARD_DISPOSABLE_VM: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: stable
+          cache: false
+      - run: go build -o octoguard ./cmd/octoguard
+      - run: bash lab/pressure-vm.sh ./octoguard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: pressure-evidence
+          path: pressure-evidence.jsonl
+          if-no-files-found: warn
+  extended-soak:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: stable
+          cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y openvswitch-switch iproute2
+          sudo modprobe openvswitch
+          sudo systemctl start openvswitch-switch
+          go build -o octoguard ./cmd/octoguard
+      - run: |
+          set -o pipefail
+          sudo env OCTOGUARD_DISPOSABLE_VM=1 OCTOGUARD_SOAK_SECONDS=1800 python3 lab/experiment.py ./octoguard | tee extended-soak.json
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: extended-soak
+          path: extended-soak.json
+          if-no-files-found: warn

@@ -40,6 +40,12 @@ func validate(p Policy)error{
  if total>uint64(p.Capacity-p.Reserve)||len(seen)>256{return fmt.Errorf("budget exceeded or more than 256 enrolled ports")}
  return nil
 }
+// A live Neutron response and the NB representation must agree on every
+// ownership and placement field, not just revision and device owner.
+func verifyExternalIDs(ext map[string]string,n neutron.Port)error{
+ if n.Revision==nil||ext["neutron:revision_number"]!=strconv.FormatInt(*n.Revision,10)||ext["neutron:device_owner"]!=n.Owner||ext["neutron:project_id"]!=n.Project||ext["neutron:host_id"]!=n.Host{return fmt.Errorf("NB/Neutron revision, project, owner or placement mismatch")}
+ return nil
+}
 func (e Engine) Collect(ctx context.Context,p Policy)(Row,[]State,error){
  if err:=validate(p);err!=nil{return nil,nil,err}
  ch,err:=e.DB.localChassis(ctx);if err!=nil{return nil,nil,err}
@@ -53,7 +59,7 @@ func (e Engine) Collect(ctx context.Context,p Policy)(Row,[]State,error){
   sb,err:=e.DB.binding(ctx,id,ch);if err!=nil{return nil,nil,err}
   nb,err:=e.DB.logical(ctx,id);if err!=nil{return nil,nil,err}
   ext,err:=mapValues(nb["external_ids"]);if err!=nil{return nil,nil,err}
-  if ext["neutron:revision_number"]!=strconv.FormatInt(*n.Revision,10)||ext["neutron:device_owner"]!=n.Owner{return nil,nil,fmt.Errorf("NB/Neutron revision or owner mismatch")}
+  if err:=verifyExternalIDs(ext,n);err!=nil{return nil,nil,err}
   opts,err:=mapValues(nb["options"]);if err!=nil{return nil,nil,err}
   if requested:=opts["requested-chassis"];requested!=""&&requested!=host&&requested!=ch["name"]{return nil,nil,fmt.Errorf("NB requested chassis not exclusively local")}
   if strings.Contains(opts["requested-chassis"],","){return nil,nil,fmt.Errorf("multiple requested chassis")}

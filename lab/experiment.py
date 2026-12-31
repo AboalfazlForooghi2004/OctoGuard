@@ -90,7 +90,7 @@ def tcp_ping(client):
         raise RuntimeError("established TCP connection did not survive")
 
 
-def scenario(binpath, offset, adaptive, directory, scale=1):
+def scenario(binpath, offset, adaptive, directory, scale=1, soak_seconds=0):
     zones=[101+offset,102+offset,201+offset,301+offset]
     bridges=[]
     namespaces=[]
@@ -215,9 +215,36 @@ for _ in sys.stdin:
         elapsed=time.monotonic()-start
         tcp_ping(client)
         sample=app("dpctl/ct-get-limits","system@ovs-system")
+        soak=None
+        if soak_seconds:
+            deadline=time.monotonic()+soak_seconds
+            started=time.monotonic()
+            rounds=0
+            hot_admitted=hot_attempted=healthy_admitted=healthy_attempted=0
+            peak_kernel=0
+            with ThreadPoolExecutor(max_workers=3) as pool:
+                while time.monotonic()<deadline:
+                    # Fresh hot source ports; healthy tenants continuously
+                    # exchange traffic on their own small bounded flow set.
+                    h=pool.submit(exchange,clients[0],12000+(rounds%5000)*10,10)
+                    hs=[pool.submit(exchange,ns,10000,4) for ns in clients[2:]]
+                    hot_admitted+=h.result()
+                    hot_attempted+=10
+                    healthy_admitted+=sum(f.result() for f in hs)
+                    healthy_attempted+=8
+                    tcp_ping(client)
+                    peak_kernel=max(peak_kernel,int(pathlib.Path("/proc/sys/net/netfilter/nf_conntrack_count").read_text()))
+                    rounds+=1
+                    time.sleep(.25)
+            soak={"elapsed_seconds":time.monotonic()-started,"rounds":rounds,
+                  "hot_attempts":hot_attempted,"hot_admitted":hot_admitted,
+                  "healthy_attempts":healthy_attempted,"healthy_admitted":healthy_admitted,
+                  "established_tcp_checks":rounds,"kernel_conntrack_count_peak":peak_kernel}
+            if healthy_admitted!=healthy_attempted or hot_admitted>=hot_attempted or rounds<4:
+                raise RuntimeError(f"bounded soak acceptance failed: {soak}")
         return {"adaptive":adaptive,"warmup_success":warm,"hot_success":hot,
                 "hot_attempts":10*scale,"healthy_success":healthy,"healthy_attempts_each":4*scale,
-                "concurrent_request_seconds":elapsed,
+                "concurrent_request_seconds":elapsed,"soak":soak,
                 "zone_snapshot":sample,"plan":plan,"crash_recovery":crash,"established_tcp_survived":True}
     finally:
         for proc in processes:
@@ -258,7 +285,10 @@ def main():
             if static["healthy_success"]!=[4,4] or adaptive["healthy_success"]!=[4,4]:
                 raise SystemExit(f"healthy tenant check failed in trial {i+1}")
         stress_static=scenario(binpath,20000,False,tmp,scale=10)
-        stress_adaptive=scenario(binpath,21000,True,tmp,scale=10)
+        soak_seconds=int(os.environ.get("OCTOGUARD_SOAK_SECONDS","0"))
+        if soak_seconds!=0 and not 30<=soak_seconds<=1800:
+            raise SystemExit("soak duration must be 30..1800 seconds, or 0")
+        stress_adaptive=scenario(binpath,21000,True,tmp,scale=10,soak_seconds=soak_seconds)
         if stress_static["hot_success"]!=20 or stress_adaptive["hot_success"]!=100:
             raise SystemExit("unexpected scaled admission outcome")
         if any(s["healthy_success"]!=[40,40] for s in (stress_static,stress_adaptive)):
