@@ -1,7 +1,7 @@
 name: Real OpenStack lab
 on:
   push:
-    branches: [feat/openstack-live-lab]
+    branches: [feat/openstack-live-lab, feat/production-qualification]
   workflow_dispatch:
 permissions:
   contents: read
@@ -40,4 +40,7 @@ jobs:
             live-zone-list.txt
             live-zone-limits.txt
             live-result.txt
+            live-rbac.log
+            live-controller-down.log
+            live-controller-restored.json
           if-no-files-found: warn
