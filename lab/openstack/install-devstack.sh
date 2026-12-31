@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # For fresh disposable Ubuntu GitHub-hosted VM only.
 set -euo pipefail
-[[ "${OCTOGUARD_DISPOSABLE_VM:-}" == 1 && "${GITHUB_ACTIONS:-}" == true && "$EUID" != 0 ]]
+[[ "${OCTOGUARD_DISPOSABLE_VM:-}" == 1 && "${GITHUB_ACTIONS:-}" == true && "${RUNNER_ENVIRONMENT:-}" == github-hosted && "$EUID" != 0 ]]
 sudo -n true
 sudo apt-get update
 sudo apt-get check
@@ -26,6 +26,17 @@ cd /opt/stack/devstack
 git rev-parse HEAD | tee "$GITHUB_WORKSPACE/devstack-revision.txt"
 password="$(openssl rand -hex 18)"
 echo "::add-mask::$password"
+# Hosted Noble ships MySQL with a documented initial root password.
+# Rotate only the local disposable instance to the per-run DevStack secret.
+if command -v mysql >/dev/null && systemctl list-unit-files mysql.service --no-legend | grep -q '^mysql.service'; then
+  sudo systemctl start mysql.service
+  if sudo mysql --protocol=socket -uroot -e 'SELECT 1' >/dev/null 2>&1; then
+    printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$password" | sudo mysql --protocol=socket -uroot
+  else
+    printf "ALTER USER 'root'@'localhost' IDENTIFIED BY '%s';\n" "$password" | sudo env MYSQL_PWD=root mysql --protocol=socket -uroot
+  fi
+  sudo env MYSQL_PWD="$password" mysql -h127.0.0.1 -uroot -e 'SELECT 1' >/dev/null
+fi
 umask 077
 cat > local.conf <<CONF
 [[local|localrc]]
