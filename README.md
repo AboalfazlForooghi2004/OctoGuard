@@ -66,5 +66,4 @@ See [runtime compatibility and version matrix](docs/compatibility.md) for capabi
 
 Experimental [Neutron / native OVN writer](docs/ovn-writer.md): explicitly
 enrolled, single-chassis compute VIFs only, native Northbound conditional
-transactions, durable recovery, and lab acknowledgement. No production write
-authorization or live OpenStack qualification.
+transactions, durable recovery, and lab acknowledgement. Real DevStack and nested compute qualification have passed on feature branches with an experimental Neutron persistence overlay. No production write authorization. See [qualification evidence](docs/qualification-evidence.md) and [staging gates](docs/staging-qualification.md).

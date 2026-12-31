@@ -1,7 +1,7 @@
 name: Real OpenStack lab
 on:
   push:
-    branches: [feat/openstack-live-lab, feat/production-qualification]
+    branches: [feat/openstack-live-lab, feat/production-qualification, release/qualification]
   workflow_dispatch:
 permissions:
   contents: read

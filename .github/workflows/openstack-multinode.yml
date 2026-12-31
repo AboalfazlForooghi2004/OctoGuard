@@ -1,0 +1,39 @@
+name: Real multi-node OpenStack lab
+on:
+  push:
+    branches: [feat/nova-live-migration-lab, release/qualification]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  multinode:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    env:
+      OCTOGUARD_DISPOSABLE_VM: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: stable
+          cache: false
+      - run: go build -o octoguard ./cmd/octoguard
+      - name: Deploy OpenStack controller and first compute
+        run: bash lab/openstack/install-devstack.sh
+      - name: Provision second compute as an independent VM
+        run: bash lab/openstack/nested-compute.sh
+      - name: Real Nova live migration and native quota
+        run: bash lab/openstack/live-migrate-test.sh ./octoguard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: multinode-evidence
+          path: |
+            devstack-revision.txt
+            multinode-compute-services.json
+            migration-*.json
+            migration-*.log
+            migration-*.txt
+          if-no-files-found: warn

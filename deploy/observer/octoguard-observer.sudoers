@@ -1,0 +1,3 @@
+# Install via visudo after creating the dedicated unprivileged local account.
+# Empty argument list is intentional. Do not grant direct OVSDB/appctl access.
+octoguard-observer ALL=(root) NOPASSWD: NOSETENV: /usr/local/libexec/octoguard-observe ""
