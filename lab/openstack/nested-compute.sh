@@ -141,6 +141,21 @@ sudo crudini --set /etc/nova/nova.conf libvirt live_migration_inbound_addr 192.1
 sudo crudini --set /etc/nova/nova.conf libvirt live_migration_tunnelled false
 sudo crudini --set /etc/nova/nova.conf vnc server_listen 127.0.0.1
 remote "sudo crudini --set /etc/nova/nova.conf libvirt live_migration_uri '$uri'; sudo crudini --set /etc/nova/nova.conf libvirt live_migration_inbound_addr '$guest'; sudo crudini --set /etc/nova/nova.conf libvirt live_migration_tunnelled false; sudo crudini --set /etc/nova/nova.conf vnc server_listen 127.0.0.1"
+# Resolve the exact Nova migration peer hostnames on each node.
+source_name="$(openstack compute service list --service nova-compute -f value -c Host | grep -Fxv og-compute-b | head -n1)"
+[[ "$source_name" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+echo "192.168.244.2 og-compute-b" | sudo tee -a /etc/hosts >/dev/null
+remote "echo '192.168.244.1 $source_name' | sudo tee -a /etc/hosts >/dev/null"
+awk '{$1="og-compute-b"; print}' "$dir/guest-hostkey" > "$dir/guest-alias"
+awk -v h="$source_name" '{$1=h; print}' "$dir/host-hostkey" > "$dir/source-alias"
+cat "$dir/guest-alias" >> "$HOME/.ssh/known_hosts"
+sudo tee -a /root/.ssh/known_hosts < "$dir/guest-alias" >/dev/null
+scp "${sshopt[@]}" "$dir/source-alias" "stack@$guest:/opt/stack/og-source-hostkey"
+remote 'cat /opt/stack/og-source-hostkey >> ~/.ssh/known_hosts; sudo tee -a /root/.ssh/known_hosts < /opt/stack/og-source-hostkey >/dev/null'
+getent ahostsv4 og-compute-b
+remote "getent ahostsv4 '$source_name'"
+timeout 30 virsh -c 'qemu+ssh://root@og-compute-b/system?keyfile=/opt/stack/og-migration-key' list
+remote "timeout 30 virsh -c 'qemu+ssh://root@$source_name/system?keyfile=/opt/stack/og-migration-key' list"
 sudo systemctl restart devstack@n-cpu.service
 remote 'sudo systemctl restart devstack@n-cpu.service'
 # Keep only the lab runner's transport identity for the following step.

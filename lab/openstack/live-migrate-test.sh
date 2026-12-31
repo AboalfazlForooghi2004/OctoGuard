@@ -43,9 +43,22 @@ for i in $(seq 1 60); do
 done
 run -mode ovn-apply -allow-ovn-lab-write -config "$policy" | tee migration-applied.json
 # A live block migration of an actual Nova instance, not a port mutation.
-openstack server migrate --live-migration --host "$dest" --block-migration --wait "$server"
-[[ "$(openstack server show "$server" -f value -c OS-EXT-SRV-ATTR:host)" == "$dest" ]]
-[[ "$(openstack server show "$server" -f value -c status)" == ACTIVE ]]
+# CLI --wait alone is not evidence of migration success.
+migration_evidence() {
+  openstack server show "$server" -f json > migration-server.json || true
+  openstack server migration list --server "$server" -f json > migration-records.json || true
+  openstack server event list "$server" -f json > migration-events.json || true
+  cat migration-records.json migration-events.json
+  sudo journalctl -u devstack@n-cpu.service --no-pager --since '5 minutes ago' | grep -Ei 'migration|error|exception|libvirt' | tail -n 70 || true
+  ssh -i "$HOME/.ssh/og-compute-b" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/og-compute-b-known-hosts" stack@192.168.244.2 "sudo journalctl -u devstack@n-cpu.service --no-pager --since '5 minutes ago' | grep -Ei 'migration|error|exception|libvirt' | tail -n 70" || true
+}
+if ! openstack server migrate --live-migration --host "$dest" --block-migration --wait "$server"; then
+  migration_evidence; exit 1
+fi
+if [[ "$(openstack server show "$server" -f value -c OS-EXT-SRV-ATTR:host)" != "$dest" || "$(openstack server show "$server" -f value -c status)" != ACTIVE ]]; then
+  migration_evidence; exit 1
+fi
+openstack server migration list --server "$server" -f json > migration-records.json
 openstack server show "$server" -f json > migration-server.json
 openstack port show "$port" -f json > migration-neutron-port.json
 # The stale source port policy must now fail closed; the native limit remains.
