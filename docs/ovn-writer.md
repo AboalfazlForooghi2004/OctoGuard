@@ -50,8 +50,8 @@ eliminate the race with a migration or external writer. On drift or ambiguous
 convergence the journal remains pending; do not force recovery. No fallback
 to local dpctl writes.
 
-CI uses actual OVS/OVN and an HTTP Neutron API contract fixture, not a live
-OpenStack deployment. A real Neutron service, RBAC/Keystone, multi-chassis
+Fast CI uses actual OVS/OVN and an HTTP Neutron API contract fixture, not a live
+OpenStack deployment. A separate [real OpenStack lab](openstack-live-lab.md) provisions DevStack and requires its own observed passing run. A real Neutron service, RBAC/Keystone, multi-chassis
 migration, router HA, global pressure, and production pilot/soak are still
 required. Do not treat passing this lab as production approval.
 

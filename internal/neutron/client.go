@@ -8,6 +8,7 @@ import (
  "io"
  "net/http"
  "net/url"
+ "path"
  "regexp"
  "strings"
  "time"
@@ -32,7 +33,8 @@ func New(endpoint,token string,lab bool)(*Client,error){
  u,e:=url.Parse(endpoint)
  if e!=nil||u.Host==""||u.User!=nil||u.RawQuery!=""||u.Fragment!=""{return nil,fmt.Errorf("invalid Neutron endpoint")}
  if u.Scheme!="https"&&!(lab&&u.Scheme=="http"&&(u.Hostname()=="127.0.0.1"||u.Hostname()=="::1")){return nil,fmt.Errorf("Neutron requires HTTPS (loopback HTTP lab only)")}
- if strings.TrimRight(u.Path,"/")!="/v2.0"||token==""{return nil,fmt.Errorf("explicit Neutron /v2.0 endpoint and token required")}
+ apiPath:=strings.TrimRight(u.Path,"/")
+ if u.RawPath!=""||path.Clean(apiPath)!=apiPath||!strings.HasSuffix(apiPath,"/v2.0")||token==""{return nil,fmt.Errorf("explicit Neutron /v2.0 endpoint and token required")}
  return &Client{endpoint:strings.TrimRight(endpoint,"/"),token:token,http:&http.Client{Timeout:10*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}},nil
 }
 func (c *Client) Get(ctx context.Context,id string)(Port,error){
