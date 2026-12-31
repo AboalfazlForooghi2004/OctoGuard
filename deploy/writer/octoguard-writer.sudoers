@@ -1,0 +1,2 @@
+# Lab-only operator trigger. No arbitrary arguments or environment overrides.
+octoguard-writer ALL=(root) NOPASSWD: NOSETENV: /usr/local/libexec/octoguard-apply-enrolled ""
