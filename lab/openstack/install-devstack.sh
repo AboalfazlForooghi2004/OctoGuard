@@ -3,6 +3,12 @@
 set -euo pipefail
 [[ "${OCTOGUARD_DISPOSABLE_VM:-}" == 1 && "${GITHUB_ACTIONS:-}" == true && "$EUID" != 0 ]]
 sudo -n true
+# Hosted images can contain older installed library revisions than their
+# current package index. Reconcile only the disposable runner before DevStack.
+sudo apt-get update
+sudo apt-mark showhold
+sudo env DEBIAN_FRONTEND=noninteractive apt-get -y --with-new-pkgs -o Dpkg::Options::=--force-confold upgrade
+sudo apt-get check
 sudo install -d -o "$(id -un)" -g "$(id -gn)" /opt/stack
 [[ ! -e /opt/stack/devstack ]]
 git clone --depth 1 --branch stable/2026.2 https://opendev.org/openstack/devstack.git /opt/stack/devstack
