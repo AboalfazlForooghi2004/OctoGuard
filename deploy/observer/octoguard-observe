@@ -1,0 +1,5 @@
+#!/bin/sh
+# Root-owned installation only; no caller-controlled flags, environment or path.
+set -eu
+[ "$#" -eq 0 ] || exit 64
+exec /usr/bin/env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin HOME=/root /usr/local/bin/octoguard -mode auto-inspect
