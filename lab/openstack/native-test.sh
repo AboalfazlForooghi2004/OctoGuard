@@ -86,10 +86,17 @@ if run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-d
   echo "plan accepted with OVN controller stopped" >&2; exit 1
 fi
 sudo systemctl start devstack@ovn-controller.service
+# Capture actual post-restart convergence evidence without changing limits.
 for i in $(seq 1 60); do
   if run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-restored.json 2>/dev/null; then break; fi
   sleep 2
 done
-run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-restored.json
+if ! run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller-restored.json; then
+  sudo ovn-appctl -t ovn-controller ct-zone-list || true
+  sudo ovs-appctl dpctl/ct-get-limits system@ovs-system || true
+  for p in "$p1" "$p2"; do sudo ovn-nbctl get Logical_Switch_Port "$p" options || true; done
+  sudo journalctl -u devstack@ovn-controller.service --no-pager -n 150 || true
+  exit 1
+fi
 for p in "$p1" "$p2"; do [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 30 ]]; done
 printf '%s\n' 'REAL_KEYSTONE_NEUTRON_NOVA_OVN_NATIVE_APPLY=true' 'REAL_NEUTRON_CROSS_PROJECT_TOKEN_DENIED=true' 'REAL_OVN_CONTROLLER_RESTART_RECOVERED=true' | tee live-result.txt
