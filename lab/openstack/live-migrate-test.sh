@@ -29,14 +29,14 @@ if not p.endswith("/v2.0"): p+="/v2.0"
 print(urllib.parse.urlunsplit(("http","127.0.0.1"+(":"+str(u.port) if u.port else ""),p,"","")))
 PY2
 )"
-export OS_AUTH_TOKEN="$(openstack token issue -f value -c id)"
-echo "::add-mask::$OS_AUTH_TOKEN"
+OCTOGUARD_NEUTRON_TOKEN="$(openstack token issue -f value -c id)"
+echo "::add-mask::$OCTOGUARD_NEUTRON_TOKEN"
 cd "$GITHUB_WORKSPACE"
 sudo install -d -m 0700 /var/lib/octoguard-lab
 policy="$(mktemp)"
 trap 'rm -f "$policy"' EXIT
 printf '{"capacity":100,"reserve":20,"tenants":[{"project_id":"%s","ports":["%s"],"budget":30}]}\n' "$project" "$port" > "$policy"
-run() { sudo --preserve-env=OS_AUTH_TOKEN,OS_NETWORK_ENDPOINT "$bin" "$@"; }
+run() { OS_AUTH_TOKEN="$OCTOGUARD_NEUTRON_TOKEN" sudo --preserve-env=OS_AUTH_TOKEN,OS_NETWORK_ENDPOINT "$bin" "$@"; }
 for i in $(seq 1 60); do
   if run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > migration-before.json 2>/dev/null; then break; fi
   sleep 2
