@@ -23,15 +23,14 @@ go build -o octoguard ./cmd/octoguard
 ./octoguard -mode plan -config configs/example.json -adaptive
 sudo install -d -m 0700 /var/lib/octoguard-lab
 sudo ./octoguard -mode preflight
-sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /var/lib/octoguard-lab/operation.json
+sudo ./octoguard -mode apply -config configs/example.json -adaptive -allow-lab-write -journal /var/lib/octoguard-lab/transaction.json
 ```
 
-Plan never writes. Apply requires explicit lab acknowledgement and a new journal
+Plan never writes. Apply requires explicit lab acknowledgement and the fixed host-wide journal
 file in a private directory. It checks all explicit limits, known OVSDB
 ownership markers and kernel headroom, applies decreases first, verifies writes,
 and attempts guarded rollback on errors. Use `-mode recover` with the same
-journal and explicit lab acknowledgement after an interruption. Never run
-another apply until a pending operation is resolved. Recovery refuses drift,
+journal and explicit lab acknowledgement after an interruption. New apply operations are blocked until a pending operation is resolved. Terminal journals are archived. Recovery refuses drift,
 terminal journals and unsafe occupancy. See the [production readiness gates
 and recovery runbook](docs/production-readiness.md).
 

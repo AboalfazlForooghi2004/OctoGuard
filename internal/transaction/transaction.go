@@ -174,3 +174,24 @@ func Recover(ctx context.Context,b reconcile.Backend,path,identity,datapath stri
 	j.State="rolled_back"
 	return save(path,j,false)
 }
+
+// ArchiveTerminal preserves completed records before opening a new operation.
+// Pending (or unreadable) records are a hard gate, not disposable history.
+// Call with the host-wide write lock held.
+func ArchiveTerminal(path string)error{
+	j,err:=Load(path)
+	if os.IsNotExist(err){
+		// A missing file is only acceptable inside the existing private dir.
+		return privateDir(path)
+	}
+	if err!=nil{return err}
+	if j.State=="pending"{return fmt.Errorf("pending transaction blocks all new apply operations; recover first")}
+	f,err:=os.CreateTemp(filepath.Dir(path),"history-")
+	if err!=nil{return err}
+	name:=f.Name()
+	if err=f.Close();err!=nil{return err}
+	// Rename replaces only our reserved, private placeholder.
+	if err=os.Rename(path,name);err!=nil{os.Remove(name);return err}
+	d,err:=os.Open(filepath.Dir(path));if err!=nil{return err};defer d.Close()
+	return d.Sync()
+}

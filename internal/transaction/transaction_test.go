@@ -88,3 +88,15 @@ func TestRejectUnsafeJournal(t *testing.T){
 	if err:=os.Chmod(p,0644);err!=nil{t.Fatal(err)}
 	if _,err:=Load(p);err==nil{t.Fatal("accepted public journal")}
 }
+
+func TestPendingBlocksNewTransactionAndTerminalArchives(t *testing.T){
+	b,j:=fixture();p:=path(t)
+	if err:=save(p,j,true);err!=nil{t.Fatal(err)}
+	if err:=ArchiveTerminal(p);err==nil{t.Fatal("pending transaction archived")}
+	if err:=Recover(context.Background(),b,p,j.Identity,j.Datapath);err!=nil{t.Fatal(err)}
+	if err:=ArchiveTerminal(p);err!=nil{t.Fatal(err)}
+	if _,err:=os.Stat(p);!os.IsNotExist(err){t.Fatal(err)}
+	history,err:=filepath.Glob(filepath.Join(filepath.Dir(p),"history-*"));if err!=nil||len(history)!=1{t.Fatal(history,err)}
+	a,err:=Load(history[0]);if err!=nil||a.State!="rolled_back"{t.Fatal(a,err)}
+	if err:=Execute(context.Background(),b,p,j);err!=nil{t.Fatal(err)}
+}

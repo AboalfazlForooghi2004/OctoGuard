@@ -8,8 +8,11 @@ import sys
 import shutil
 import signal
 import shlex
+import select
 import tempfile
 import time
+
+JOURNAL = pathlib.Path("/var/lib/octoguard-lab/transaction.json")
 
 def run(*args):
     return subprocess.check_output(args, text=True).strip()
@@ -49,7 +52,7 @@ def crash_recovery(binpath, policy, preview, directory):
                     '    kill -KILL "$PPID"\n'
                     'fi\nexit "$rc"\n')
     shim.chmod(0o700)
-    journal = pathlib.Path(directory) / "crash.json"
+    journal = JOURNAL
     env = dict(os.environ, PATH=str(shimdir) + os.pathsep + os.environ["PATH"])
     result = subprocess.run([binpath, "-mode", "apply", "-adaptive", "-config", str(policy),
                              "-allow-lab-write", "-journal", str(journal)],
@@ -63,6 +66,10 @@ def crash_recovery(binpath, policy, preview, directory):
     first = preview["changes"][0]
     if intermediate["Zones"][str(first["zone"])]["Limit"] != first["after"]:
         raise RuntimeError("first real OVS write did not take effect")
+    denied = subprocess.run([binpath,"-mode","apply","-adaptive","-config",str(policy),
+                             "-allow-lab-write"],capture_output=True,text=True,timeout=40)
+    if denied.returncode == 0 or "pending transaction blocks" not in denied.stderr:
+        raise RuntimeError("pending journal did not block a second apply")
     run(binpath, "-mode", "recover", "-allow-lab-write", "-journal", str(journal))
     recovered = json.loads(run(binpath, "-mode", "inspect"))
     if recovered["Default"] != pending["baseline"]["Default"] or {
@@ -71,7 +78,15 @@ def crash_recovery(binpath, policy, preview, directory):
         raise RuntimeError("recovery did not restore the full baseline")
     if json.loads(journal.read_text())["state"] != "rolled_back":
         raise RuntimeError("recovery was not durably finalized")
-    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True, "ovn_marker_write_denied": True}
+    return {"sigkill": True, "first_write_observed": True, "baseline_restored": True, "ovn_marker_write_denied": True, "pending_apply_denied": True}
+
+
+def tcp_ping(client):
+    client.stdin.write("ping\n")
+    client.stdin.flush()
+    ready, _, _ = select.select([client.stdout], [], [], 5)
+    if not ready or client.stdout.readline().strip() != "ok":
+        raise RuntimeError("established TCP connection did not survive")
 
 
 def scenario(binpath, offset, adaptive, directory):
@@ -104,13 +119,41 @@ def scenario(binpath, offset, adaptive, directory):
             run("ovs-ofctl","del-flows",br)
             run("ovs-ofctl","add-flow",br,"priority=10,arp,actions=NORMAL")
             for src,dst in [(cp,sp),(sp,cp)]:
-                run("ovs-ofctl","add-flow",br,f"priority=100,in_port={src},udp,actions=ct(commit,zone={z}),output:{dst}")
+                for transport in ("udp","tcp"):
+                    run("ovs-ofctl","add-flow",br,f"priority=100,in_port={src},{transport},actions=ct(commit,zone={z}),output:{dst}")
             app("dpctl/ct-set-limits","system@ovs-system",f"zone={z},limit=20")
             limits.append(z)
             server="import socket;s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM);s.bind(('10.77.0.2',9000))\nwhile True:\n d,a=s.recvfrom(1024);s.sendto(d,a)"
             processes.append(subprocess.Popen(["ip","netns","exec",s,"python3","-c",server]))
         time.sleep(1)
         clients=[f"og{offset}c{i}" for i in range(4)]
+        tcp_server = """import socket
+s=socket.socket();s.setsockopt(socket.SOL_SOCKET,socket.SO_REUSEADDR,1)
+s.bind(('10.77.0.2',9001));s.listen(1)
+c,_=s.accept()
+while True:
+ d=c.recv(1024)
+ if not d: break
+ c.sendall(d)
+"""
+        processes.append(subprocess.Popen(["ip","netns","exec",f"og{offset}s1","python3","-c",tcp_server]))
+        time.sleep(.3)
+        tcp_client = """import socket,sys
+s=socket.create_connection(('10.77.0.2',9001),5)
+s.settimeout(5)
+for _ in sys.stdin:
+ s.sendall(b'ping')
+ d=b''
+ while len(d)<4:
+  part=s.recv(4-len(d))
+  if not part: raise RuntimeError('closed connection')
+  d+=part
+ print('ok' if d==b'ping' else 'bad',flush=True)
+"""
+        client=subprocess.Popen(["ip","netns","exec",clients[1],"python3","-c",tcp_client],
+            stdin=subprocess.PIPE,stdout=subprocess.PIPE,text=True)
+        processes.append(client)
+        tcp_ping(client)
         warm=[exchange(ns,10000,n) for ns,n in zip(clients,[18,2,2,2])]
         if warm!=[18,2,2,2]:
             raise RuntimeError(f"baseline warmup failed: {warm}")
@@ -129,7 +172,7 @@ def scenario(binpath, offset, adaptive, directory):
                 run("ovs-vsctl", "set", "Open_vSwitch", ".", "external_ids:ovn-remote=tcp:127.0.0.1:6642")
                 try:
                     denied=subprocess.run([binpath,"-mode","apply","-adaptive","-config",str(p),
-                        "-allow-lab-write","-journal",str(pathlib.Path(directory)/"denied.json")],
+                        "-allow-lab-write"],
                         capture_output=True,text=True,timeout=40)
                     if denied.returncode == 0 or "external orchestrator marker" not in denied.stderr:
                         raise RuntimeError(f"ownership guard did not refuse OVN: {denied.stderr}")
@@ -142,15 +185,16 @@ def scenario(binpath, offset, adaptive, directory):
             if offset == 1000:
                 crash = crash_recovery(binpath, p, preview, directory)
             plan=json.loads(run(binpath,"-mode","apply","-adaptive","-config",str(p),
-                "-allow-lab-write","-journal",str(pathlib.Path(directory)/f"journal-{offset}.json")))
+                "-allow-lab-write"))
             if preview!=plan:
                 raise RuntimeError("dry-run and apply plan differed")
         hot=exchange(clients[0],11000,10)
         healthy=[exchange(ns,11000,4) for ns in clients[2:]]
+        tcp_ping(client)
         sample=app("dpctl/ct-get-limits","system@ovs-system")
         return {"adaptive":adaptive,"warmup_success":warm,"hot_success":hot,
                 "hot_attempts":10,"healthy_success":healthy,"healthy_attempts_each":4,
-                "zone_snapshot":sample,"plan":plan,"crash_recovery":crash}
+                "zone_snapshot":sample,"plan":plan,"crash_recovery":crash,"established_tcp_survived":True}
     finally:
         for proc in processes:
             proc.terminate()
@@ -177,6 +221,7 @@ def main():
         run("ovs-vsctl","del-br","og-preflight")
     if any(line.startswith("zone=") for line in initial.splitlines()):
         raise SystemExit("refusing existing explicit zone limits")
+    JOURNAL.parent.mkdir(mode=0o700)  # refuse pre-existing state, even in disposable VM
     with tempfile.TemporaryDirectory() as tmp:
         trials=[]
         for i in range(10):
@@ -190,6 +235,7 @@ def main():
                 raise SystemExit(f"healthy tenant check failed in trial {i+1}")
         print(json.dumps({"kernel":run("uname","-r"),"ovs":run("ovs-vsctl","--version"),
                           "trials":trials},indent=2))
+    shutil.rmtree(JOURNAL.parent)  # only the directory created by this successful lab
 
 if __name__=="__main__":
     main()

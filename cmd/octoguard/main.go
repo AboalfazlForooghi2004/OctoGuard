@@ -28,7 +28,7 @@ func run() error {
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
- journal:=flag.String("journal","","private recovery journal path (required for apply/recover)")
+ journal:=flag.String("journal","/var/lib/octoguard-lab/transaction.json","fixed host-wide journal path")
  flag.Parse()
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
@@ -45,12 +45,15 @@ func run() error {
  if *mode!="plan"&&*mode!="apply"&&*mode!="recover"{return fmt.Errorf("unknown mode")}
  if *mode=="apply"||*mode=="recover" {
   if os.Geteuid()!=0{return fmt.Errorf("write modes require root")}
-  if !*lab||*journal==""{return fmt.Errorf("write modes require -allow-lab-write and -journal")}
+  if !*lab||*journal!="/var/lib/octoguard-lab/transaction.json"{return fmt.Errorf("write modes require -allow-lab-write and the fixed host-wide journal path")}
   lock,e:=os.OpenFile("/run/octoguard.lock",os.O_CREATE|os.O_RDWR|syscall.O_NOFOLLOW,0600);if e!=nil{return e}
   defer lock.Close()
   if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another OctoGuard apply is active: %w",e)}
   defer syscall.Flock(int(lock.Fd()),syscall.LOCK_UN)
   if e=ovs.GuardStandalone(ctx);e!=nil{return e}
+ }
+ if *mode=="apply" {
+  if e:=transaction.ArchiveTerminal(*journal);e!=nil{return e}
  }
  if *mode=="recover" {
   identity,e:=transaction.Identity();if e!=nil{return e}

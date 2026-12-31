@@ -19,18 +19,17 @@ Use a root-owned private directory on a persistent local filesystem:
 sudo install -d -m 0700 /var/lib/octoguard-lab
 sudo ./octoguard -mode preflight
 sudo ./octoguard -mode apply -config configs/example.json -adaptive \
-    -allow-lab-write -journal /var/lib/octoguard-lab/operation.json
+    -allow-lab-write -journal /var/lib/octoguard-lab/transaction.json
 # Only if the operation was interrupted and journal state is pending:
 sudo ./octoguard -mode recover -allow-lab-write \
-    -journal /var/lib/octoguard-lab/operation.json
+    -journal /var/lib/octoguard-lab/transaction.json
 ```
 
 The journal records the exact baseline, ordered change set, boot/netns identity
 and state. The journal is synced before the first mutation; terminal state is
 published by atomic replacement. Recovery accepts only a valid prefix of
 the original changes and refuses foreign drift or unsafe occupancy.
-A failed recovery requires operator intervention; never discard the pending
-journal or run another apply before resolving it. A reboot or recreated
+A failed recovery requires operator intervention. New apply operations are blocked by the fixed pending journal; terminal records are archived automatically. A reboot or recreated
 datapath requires manual revalidation. OVS has no compare-and-swap API for
 these appctl writes, so a concurrent external writer or new connections
 between observations can defeat the safety checks.
@@ -45,7 +44,7 @@ between observations can defeat the safety checks.
 | Known OVN ownership marker is denied | CI drill |
 | Full global conntrack pressure and non-OVS traffic | Missing |
 | Established TCP/NAT preservation during churn | Missing |
-| Stable rate-limited controller with persistent pending-operation gate | Missing |
+| Stable rate-limited controller | Missing |
 | Authoritative OVN/Neutron mapping and lifecycle integration | Missing |
 | Concurrent management ownership and restart/reboot tests | Missing |
 | Independent kernel/OVS compatibility matrix and soak | Missing |
