@@ -24,9 +24,13 @@ jobs:
           go test ./...
           go build -o octoguard ./cmd/octoguard
       - name: Deploy OpenStack with DevStack
+        id: deploy
         run: bash lab/openstack/install-devstack.sh
       - name: Test real Neutron and native OVN
         run: bash lab/openstack/native-test.sh ./octoguard
+      - name: Test real SNAT, DNAT and Floating IP
+        if: always() && steps.deploy.outcome == 'success'
+        run: bash lab/openstack/nat-test.sh ./octoguard
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         if: always()
         with:
@@ -43,4 +47,9 @@ jobs:
             live-rbac.log
             live-controller-down.log
             live-controller-restored.json
+            live-after-port-update.json
+            neutron-revision.txt
+            neutron-quota-overlay.patch
+            nat-*.txt
+            nat-*.json
           if-no-files-found: warn
