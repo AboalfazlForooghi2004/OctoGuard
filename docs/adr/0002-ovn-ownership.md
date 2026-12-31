@@ -1,6 +1,6 @@
 # ADR 0002: OVN owns the lifecycle of OVN conntrack zones
 
-Status: accepted (discovery only; writer deferred).
+Status: accepted (experimental single-chassis native writer; production deferred).
 
 ## Evidence
 
@@ -20,13 +20,13 @@ Status: accepted (discovery only; writer deferred).
 ## Decision
 
 Use a read-only OVN controller discovery adapter and targeted OVS accounting.
-Never directly write datapath limits under OVN/Neutron ownership. For a future
+Never directly write datapath limits under OVN/Neutron ownership. For the experimental
 writer, first qualify versions with native NB `ct-zone-limit` support; apply
 logical object policies through the CMS-approved control plane, not numeric
 local zones. A change in OVN NB may propagate across multiple chassis and
 has a different consistency model from a local OVS appctl write.
 
-## Required implementation before enabling OVN writes
+## Required implementation before enabling production OVN writes
 
 1. Authenticate to Neutron using a least-privilege service identity and
    resolve port and router IDs to project IDs; classify shared/infra and
@@ -42,3 +42,8 @@ has a different consistency model from a local OVS appctl write.
    failure and rollback; require production-owner approval and a canary.
 
 No fallback to datapath writes is permitted if native support is missing.
+
+The [experimental writer](../ovn-writer.md) implements a restricted subset of
+these requirements for explicitly enrolled, exclusively bound compute ports.
+Real Neutron deployment, migration, router HA, global budgets and production
+owner approval remain release gates.

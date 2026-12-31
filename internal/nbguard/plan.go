@@ -59,7 +59,7 @@ func (e Engine) Collect(ctx context.Context,p Policy)(Row,[]State,error){
   if strings.Contains(opts["requested-chassis"],","){return nil,nil,fmt.Errorf("multiple requested chassis")}
   v,err:=strconv.ParseUint(opts["ct-zone-limit"],10,32)
   o,ok:=local[id]
-  if err!=nil||v==0||!ok||!o.Explicit||o.Limit!=uint32(v){return nil,nil,fmt.Errorf("positive native NB/local convergence not established for %s",id)}
+  if err!=nil||v==0||!ok||!o.Explicit||o.Limit!=uint32(v)||o.Count>o.Limit{return nil,nil,fmt.Errorf("positive native NB/local convergence not established for %s",id)}
   // Canonicalize maps for semantic comparisons across reads.
   nb["options"]=encodeMap(opts);nb["external_ids"]=encodeMap(ext)
   states=append(states,State{ID:id,Project:n.Project,Host:n.Host,Revision:*n.Revision,Zone:o.Zone,Count:o.Count,Limit:o.Limit,NB:nb,SB:sb})

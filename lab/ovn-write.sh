@@ -8,7 +8,7 @@ p2=00000000-0000-0000-0000-000000000002
 for p in "$p1" "$p2"; do
   ovn-nbctl lsp-add og-switch "$p"
   ovn-nbctl lsp-set-addresses "$p" "02:00:00:00:01:${p: -2} 10.78.1.$((10+${p: -1}))"
-  ovn-nbctl set Logical_Switch_Port "$p" options:ct-zone-limit=20 options:octoguard-test=preserved external_ids:neutron:revision_number=1 external_ids:neutron:device_owner=compute:nova
+  ovn-nbctl set Logical_Switch_Port "$p" options:ct-zone-limit=20 options:octoguard-test=preserved 'external_ids:"neutron:revision_number"=1' 'external_ids:"neutron:device_owner"="compute:nova"'
   ovs-vsctl add-port br-int "og-p${p: -1}" -- set Interface "og-p${p: -1}" type=internal external_ids:iface-id="$p"
 done
 host="$(ovn-sbctl get Chassis octoguard-ci hostname | tr -d '"')"
