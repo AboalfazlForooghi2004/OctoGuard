@@ -1,13 +1,12 @@
 # Production readiness gates
 
-Status: **hardening / standalone lab only**. This document is a release gate,
+Status: **hardening / standalone and native OVN lab only**. This document is a release gate,
 not a claim of production readiness. Production writes are not enabled.
 
 ## Supported experimental scope
 
 One Linux kernel OVS datapath with explicitly provisioned positive limits,
-exclusive ownership, and operator-maintained tenant/zone mappings. OVN discovery is read-only and returns opaque local allocation keys, not tenant identities. OVN,
-Neutron, offload and userspace datapaths are not supported for writes. The
+exclusive ownership, and operator-maintained tenant/zone mappings. OVN discovery is read-only and returns opaque local allocation keys, not tenant identities. A separate [native OVN lab writer](ovn-writer.md) is restricted to enrolled compute ports and requires authenticated Neutron lookup. Production OVN, offload and userspace datapaths are not supported for writes. The
 OVSDB guard checks known ownership markers and CT zone/default configuration;
 absence of markers is not proof of exclusive ownership. The kernel capacity
 check is an observation, not an atomic global reservation.
@@ -45,7 +44,7 @@ between observations can defeat the safety checks.
 | Full global conntrack pressure and non-OVS traffic | Missing |
 | Established TCP/NAT preservation during churn | 20/20 TCP checks in bounded CI; NAT and churn missing |
 | Stable rate-limited controller | Bounded read-only shadow mode; autonomous writer missing |
-| Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN 24.03.8 discovery tested; authoritative tenant mapping and lifecycle tests missing |
+| Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN discovery; authenticated Neutron API adapter and explicit ownership checks implemented; real Neutron and lifecycle tests missing |
 | Concurrent management ownership and restart/reboot tests | Missing |
 | Independent kernel/OVS compatibility matrix and soak | Ubuntu 22.04/24.04/26.04 CI compatibility matrix; production soak remains missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |
@@ -71,5 +70,5 @@ owner before enabling writes. No credentials are needed in this repository.
 
 Native `ct-zone-limit` is documented in OVN 25.03 but not in the checked
 24.03.0 or 24.03.6 upstream NB documentation. The Ubuntu 24.04 lab exercises
-discovery only. See [ADR 0002](adr/0002-ovn-ownership.md) for the intended
+discovery only. See [ADR 0002](adr/0002-ovn-ownership.md) for the restricted
 control-plane design; no fallback to direct datapath writes is allowed.

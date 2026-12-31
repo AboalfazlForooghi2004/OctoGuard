@@ -13,6 +13,7 @@ import (
 
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/allocator"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/compat"
+ "github.com/AboalfazlForooghi2004/OctoGuard/internal/nbguard"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovn"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/transaction"
@@ -26,10 +27,11 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","capabilities, auto-inspect, inspect, ovn-inspect, preflight, plan, shadow, apply, or recover")
+ mode:=flag.String("mode","inspect","capabilities, auto-inspect, inspect, ovn-inspect, preflight, plan, shadow, apply, recover, ovn-plan, ovn-apply, or ovn-recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
+ ovnLab:=flag.Bool("allow-ovn-lab-write",false,"acknowledge disposable local OVN control-plane lab")
  journal:=flag.String("journal","/var/lib/octoguard-lab/transaction.json","fixed host-wide journal path")
  nativePort:=flag.String("ovn-native-port","","optional local logical port for read-only NB/local limit comparison in capabilities mode")
  samples:=flag.Int("samples",10,"number of read-only shadow samples")
@@ -38,6 +40,7 @@ func run() error {
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
  backend:=ovs.Backend{Datapath:*dp,GuardWrites:true}
+ if *mode=="ovn-plan"||*mode=="ovn-apply"||*mode=="ovn-recover"{return ovnMode(ctx,*mode,*config,*adaptive,*ovnLab,backend)}
  probe:=func()compat.Report{return compat.Probe(ctx,*dp,ovs.RunCommand,backend.Read,ovs.ReadKernelCapacity,ovn.List)}
  if *mode=="capabilities" {
   report:=probe()
@@ -80,6 +83,7 @@ func run() error {
   if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another OctoGuard apply is active: %w",e)}
   defer syscall.Flock(int(lock.Fd()),syscall.LOCK_UN)
   if e=probe().RequireWrite(*mode=="recover");e!=nil{return e}
+  nbj,err:=nbguard.Load(ovnJournal);if err==nil&&nbj.State=="pending"{return fmt.Errorf("OVN pending journal blocks standalone operation")};if err!=nil&&!os.IsNotExist(err){return err}
  }
  if *mode=="apply" {
   if e:=transaction.ArchiveTerminal(*journal);e!=nil{return e}

@@ -3,7 +3,7 @@
 **Fair connections. Resilient clouds.**
 
 Experimental tenant-aware conntrack budget planner for standalone Linux OVS.
-OpenStack/OVN writes are unsupported. Experimental read-only local OVN zone discovery is available.
+Experimental read-only local OVN zone discovery and lab-only native NB writes are available; production writes are unsupported.
 
 ## Scope
 
@@ -63,3 +63,8 @@ fixed aggregate tenant budget; this is not a global exhaustion or production
 reliability claim.
 
 See [runtime compatibility and version matrix](docs/compatibility.md) for capability-based backend selection and qualification boundaries.
+
+Experimental [Neutron / native OVN writer](docs/ovn-writer.md): explicitly
+enrolled, single-chassis compute VIFs only, native Northbound conditional
+transactions, durable recovery, and lab acknowledgement. No production write
+authorization or live OpenStack qualification.

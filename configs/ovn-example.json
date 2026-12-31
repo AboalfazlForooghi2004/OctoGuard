@@ -1,0 +1,11 @@
+{
+  "capacity": 1000,
+  "reserve": 200,
+  "tenants": [
+    {
+      "project_id": "replace-with-neutron-project-id",
+      "ports": ["00000000-0000-0000-0000-000000000001", "00000000-0000-0000-0000-000000000002"],
+      "budget": 400
+    }
+  ]
+}

@@ -36,7 +36,7 @@ positive ownership evidence. A registered command does not prove a successful
 write; actual writes are still protected by the existing lock, journal,
 policy, live ownership guard and verification. Recovery does not require
 readable kernel capacity counters, but must satisfy ownership and zone
-accounting checks. Production writes and OVN writes remain disabled.
+accounting checks. Production writes remain disabled; the separate native OVN lab writer does not use this standalone path.
 
 ## Schema variants
 
@@ -54,7 +54,7 @@ Unknown or malformed schema/ownership results are fail-closed.
 OVN 25.03 introduced native `ct-zone-limit` semantics. The option is stored
 in a string map, so the existence of a map key, a version string, or
 acceptance of an NB transaction does not prove convergence. The runtime
-reports native semantics as unknown by default; no NB write adapter is enabled.
+reports native semantics as unknown by default; the separate [native OVN lab writer](ovn-writer.md) requires observed native convergence and explicit opt-in.
 On a host with read access to the NB database, an operator can optionally run
 
 ```sh
@@ -65,7 +65,7 @@ It reports `observed-converged` only if a positive explicit NB port option
 matches the local OVN allocation and explicit OVS limit with a repeat NB read.
 This does not prove causality, all-object compatibility, or write authorization.
 The disposable CI lab separately tests whether an explicit NB limit
-actually appears on the local zone, without OctoGuard writing it.
+actually appears on the local zone; a separate lab tests the OctoGuard native writer.
 
 ## Compatibility matrix
 
@@ -78,8 +78,7 @@ artifacts and results for measured outcomes; adding a job does not itself
 qualify a platform.
 
 This matrix is a laboratory compatibility screen, not multi-host production
-qualification. The Neutron project/port ownership and migration adapter is
-still missing. Different kernel configurations, userspace/DPDK datapaths,
+qualification. The Neutron project/port ownership adapter is restricted to explicitly enrolled compute ports; real Neutron and migration remain unqualified. Different kernel configurations, userspace/DPDK datapaths,
 custom OVSDB sockets, remote NB endpoints and distro backports remain
 unqualified.
 
