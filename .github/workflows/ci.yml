@@ -31,8 +31,12 @@ jobs:
             allocator-benchmark.txt
             coverage.txt
   ovs-lab:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -53,11 +57,15 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ovs-results
+          name: ovs-results-${{ matrix.os }}
           path: ovs-results.json
   ovn-discovery:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04, ubuntu-24.04, ubuntu-26.04]
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -72,9 +80,13 @@ jobs:
           sudo modprobe openvswitch
           sudo systemctl start openvswitch-switch
       - run: go build -o octoguard ./cmd/octoguard
-      - run: sudo env OCTOGUARD_DISPOSABLE_VM=1 bash lab/ovn-discovery.sh ./octoguard
+      - run: sudo env OCTOGUARD_DISPOSABLE_VM=1 OCTOGUARD_EXPECT_NATIVE_NB=${{ matrix.os == 'ubuntu-26.04' && '1' || '0' }} bash lab/ovn-discovery.sh ./octoguard
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: ovn-discovery
-          path: ovn-discovery.json
+          name: ovn-discovery-${{ matrix.os }}
+          path: |
+            ovn-discovery.json
+            ovn-capabilities.json
+            ovn-auto.json
+            ovn-native-observation.json

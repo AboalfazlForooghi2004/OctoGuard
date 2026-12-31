@@ -47,7 +47,7 @@ between observations can defeat the safety checks.
 | Stable rate-limited controller | Bounded read-only shadow mode; autonomous writer missing |
 | Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN 24.03.8 discovery tested; authoritative tenant mapping and lifecycle tests missing |
 | Concurrent management ownership and restart/reboot tests | Missing |
-| Independent kernel/OVS compatibility matrix and soak | Missing |
+| Independent kernel/OVS compatibility matrix and soak | Ubuntu 22.04/24.04/26.04 CI compatibility matrix; production soak remains missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |
 
 ## Pilot prerequisites

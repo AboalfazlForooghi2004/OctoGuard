@@ -23,6 +23,15 @@ for i in $(seq 1 45); do
 done
 ovn-appctl -t ovn-controller ct-zone-list
 before="$(ovs-appctl dpctl/ct-get-limits system@ovs-system)"
+"$bin" -mode capabilities | tee ovn-capabilities.json
+"$bin" -mode auto-inspect | tee ovn-auto.json
+python3 - <<'PY2'
+import json
+c=json.load(open("ovn-capabilities.json"))
+assert c["read_backend"]=="ovn-read-only" and c["lab_write"]["state"]!="eligible",c
+a=json.load(open("ovn-auto.json"))
+assert a["backend"]=="ovn-read-only" and any(r["owner"]=="og-lsp" for r in a["observations"]),a
+PY2
 "$bin" -mode ovn-inspect | tee ovn-discovery.json
 python3 - <<'PY'
 import json
@@ -36,3 +45,32 @@ if "$bin" -mode preflight; then
   exit 1
 fi
 echo "OVN read-only discovery and ownership guard verified"
+
+# This explicit mutation is performed by the isolated test harness, NOT by
+# OctoGuard. Observe whether the native NB option converges to the local zone.
+# Older OVN accepts arbitrary options maps without implementing their meaning.
+ovn-nbctl --timeout=10 set Logical_Switch_Port og-lsp options:ct-zone-limit=123
+zone="$(ovn-appctl -t ovn-controller ct-zone-list | awk '$1=="og-lsp"{print $2}')"
+observed=false
+for i in $(seq 1 15); do
+  if ovs-appctl dpctl/ct-get-limits system@ovs-system "zone=$zone" | grep -q "zone=$zone,limit=123,"; then
+    observed=true
+    break
+  fi
+  sleep 1
+done
+echo "NATIVE_NB_LIMIT_CONVERGED=$observed"
+if [[ "${OCTOGUARD_EXPECT_NATIVE_NB:-}" == 1 && "$observed" != true ]]; then
+  echo "Expected native NB limit did not converge" >&2
+  exit 1
+fi
+if [[ "$observed" == true ]]; then
+  "$bin" -mode auto-inspect | tee ovn-native-observation.json
+  python3 - <<'PY2'
+import json
+a=json.load(open("ovn-native-observation.json"))
+assert a["backend"]=="ovn-read-only"
+assert any(r["owner"]=="og-lsp" and r["limit"]==123 and r["explicit"] for r in a["observations"]),a
+PY2
+fi
+ovn-nbctl --timeout=10 remove Logical_Switch_Port og-lsp options ct-zone-limit
