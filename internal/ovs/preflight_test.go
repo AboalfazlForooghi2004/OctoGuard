@@ -31,3 +31,14 @@ func TestKernelHeadroom(t *testing.T){
 		if err:=tc.k.Check(80,20);(err==nil)!=tc.ok{t.Fatal(tc,err)}
 	}
 }
+
+func TestSchemaFeatures(t *testing.T){
+	for _,tc:=range []struct{raw string;def,limit,ok bool}{
+		{`{"name":"Open_vSwitch","version":"8.3.0","tables":{"Open_vSwitch":{"columns":{"external_ids":{}}},"Datapath":{"columns":{"ct_zones":{}}},"CT_Zone":{"columns":{"timeout_policy":{}}}}}`,false,false,true},
+		{`{"name":"Open_vSwitch","version":"8.5.0","tables":{"Open_vSwitch":{"columns":{"external_ids":{}}},"Datapath":{"columns":{"ct_zones":{},"ct_zone_default_limit":{}}},"CT_Zone":{"columns":{"limit":{}}}}}`,true,true,true},
+		{`{"name":"Open_vSwitch","version":"8.5.0","tables":{}}`,false,false,false},
+	}{
+		s,err:=ParseSchema([]byte(tc.raw))
+		if (err==nil)!=tc.ok||s.CTDefaultLimit!=tc.def||s.CTZoneLimit!=tc.limit{t.Fatal(s,err)}
+	}
+}

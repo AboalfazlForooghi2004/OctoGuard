@@ -19,6 +19,8 @@ using the lab script. No OVN or other limit manager may own this datapath.
 
 ```sh
 go build -o octoguard ./cmd/octoguard
+./octoguard -mode capabilities
+./octoguard -mode auto-inspect
 ./octoguard -mode inspect
 # On an OVN chassis, read-only opaque allocation keys (not tenant IDs):
 ./octoguard -mode ovn-inspect
@@ -59,3 +61,5 @@ and [lab](lab/README.md). Apache-2.0. Research MVP; not production-ready.
 A bounded single-host lab observed improved hot-zone admission with the same
 fixed aggregate tenant budget; this is not a global exhaustion or production
 reliability claim.
+
+See [runtime compatibility and version matrix](docs/compatibility.md) for capability-based backend selection and qualification boundaries.

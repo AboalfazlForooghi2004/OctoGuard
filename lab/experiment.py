@@ -169,6 +169,13 @@ for _ in sys.stdin:
             before=app("dpctl/ct-get-limits","system@ovs-system")
             preview=json.loads(run(binpath,"-mode","plan","-adaptive","-config",str(p)))
             if offset == 1000:
+                capabilities=json.loads(run(binpath,"-mode","capabilities"))
+                if capabilities["read_backend"]!="standalone-ovs" or capabilities["lab_write"]["state"]!="eligible":
+                    raise RuntimeError(f"standalone capability selection failed: {capabilities}")
+                print("CAPABILITIES "+json.dumps(capabilities),file=sys.stderr)
+                selected=json.loads(run(binpath,"-mode","auto-inspect"))
+                if selected["backend"]!="standalone-ovs":
+                    raise RuntimeError("automatic standalone backend selection failed")
                 samples=run(binpath,"-mode","shadow","-adaptive","-config",str(p),"--samples","2","--interval","1s").splitlines()
                 if len(samples)!=2 or any(json.loads(s).get("plan")!=preview for s in samples):
                     raise RuntimeError("shadow plan differs from dry-run")
@@ -180,6 +187,9 @@ for _ in sys.stdin:
                     denied=subprocess.run([binpath,"-mode","apply","-adaptive","-config",str(p),
                         "-allow-lab-write"],
                         capture_output=True,text=True,timeout=40)
+                    blocked=json.loads(run(binpath,"-mode","capabilities"))
+                    if blocked["ownership"]["kind"]!="ovn" or blocked["lab_write"]["state"]=="eligible":
+                        raise RuntimeError("OVN marker did not block standalone compatibility")
                     if denied.returncode == 0 or "external orchestrator marker" not in denied.stderr:
                         raise RuntimeError(f"ownership guard did not refuse OVN: {denied.stderr}")
                     if before != app("dpctl/ct-get-limits","system@ovs-system"):

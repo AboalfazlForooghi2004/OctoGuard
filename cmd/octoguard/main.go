@@ -12,6 +12,7 @@ import (
  "time"
 
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/allocator"
+ "github.com/AboalfazlForooghi2004/OctoGuard/internal/compat"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovn"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/transaction"
@@ -25,23 +26,44 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","inspect, ovn-inspect, preflight, plan, shadow, apply, or recover")
+ mode:=flag.String("mode","inspect","capabilities, auto-inspect, inspect, ovn-inspect, preflight, plan, shadow, apply, or recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
  journal:=flag.String("journal","/var/lib/octoguard-lab/transaction.json","fixed host-wide journal path")
+ nativePort:=flag.String("ovn-native-port","","optional local logical port for read-only NB/local limit comparison in capabilities mode")
  samples:=flag.Int("samples",10,"number of read-only shadow samples")
  interval:=flag.Duration("interval",5*time.Second,"read-only shadow sample interval")
  flag.Parse()
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
  backend:=ovs.Backend{Datapath:*dp,GuardWrites:true}
+ probe:=func()compat.Report{return compat.Probe(ctx,*dp,ovs.RunCommand,backend.Read,ovs.ReadKernelCapacity,ovn.List)}
+ if *mode=="capabilities" {
+  report:=probe()
+  if *nativePort!=""&&report.ReadBackend=="ovn-read-only"{
+   report.OVNNativeLimit=compat.ProbeNativePort(ctx,*nativePort,ovs.RunCommand,backend,ovn.List)
+  }
+  return json.NewEncoder(os.Stdout).Encode(report)
+ }
+ if *mode=="auto-inspect" {
+  report:=probe()
+  switch report.ReadBackend {
+  case "ovn-read-only":
+   obs,e:=ovn.Inspect(ctx,backend,ovn.List);if e!=nil{return e}
+   return json.NewEncoder(os.Stdout).Encode(struct{Backend string `json:"backend"`; Observations any `json:"observations"`}{report.ReadBackend,obs})
+  case "standalone-ovs","ovs-read-only":
+   obs,e:=backend.Read(ctx,nil);if e!=nil{return e}
+   return json.NewEncoder(os.Stdout).Encode(struct{Backend string `json:"backend"`; Observations any `json:"observations"`}{report.ReadBackend,obs})
+  default:return fmt.Errorf("automatic inspection blocked: run -mode capabilities for evidence")
+  }
+ }
  if *mode=="ovn-inspect" {
   obs,e:=ovn.Inspect(ctx,backend,ovn.List);if e!=nil{return e}
   return json.NewEncoder(os.Stdout).Encode(obs)
  }
  if *mode=="preflight" {
-  if e:=ovs.GuardStandalone(ctx);e!=nil{return e}
+  if e:=probe().RequireWrite(false);e!=nil{return e}
   k,e:=ovs.ReadKernelCapacity();if e!=nil{return e}
   return json.NewEncoder(os.Stdout).Encode(k)
  }
@@ -57,7 +79,7 @@ func run() error {
   defer lock.Close()
   if e=syscall.Flock(int(lock.Fd()),syscall.LOCK_EX|syscall.LOCK_NB);e!=nil{return fmt.Errorf("another OctoGuard apply is active: %w",e)}
   defer syscall.Flock(int(lock.Fd()),syscall.LOCK_UN)
-  if e=ovs.GuardStandalone(ctx);e!=nil{return e}
+  if e=probe().RequireWrite(*mode=="recover");e!=nil{return e}
  }
  if *mode=="apply" {
   if e:=transaction.ArchiveTerminal(*journal);e!=nil{return e}
