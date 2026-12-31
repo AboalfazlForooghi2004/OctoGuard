@@ -1,0 +1,43 @@
+name: Real OpenStack lab
+on:
+  push:
+    branches: [feat/openstack-live-lab]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  devstack:
+    runs-on: ubuntu-26.04
+    timeout-minutes: 90
+    env:
+      OCTOGUARD_DISPOSABLE_VM: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
+        with:
+          go-version: stable
+          cache: false
+      - name: Build and verify
+        run: |
+          go test ./...
+          go build -o octoguard ./cmd/octoguard
+      - name: Deploy OpenStack with DevStack
+        run: bash lab/openstack/install-devstack.sh
+      - name: Test real Neutron and native OVN
+        run: bash lab/openstack/native-test.sh ./octoguard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: openstack-lab-evidence
+          path: |
+            devstack-revision.txt
+            neutron-port-*.json
+            live-plan.json
+            live-plan-error.log
+            live-applied.json
+            live-zone-list.txt
+            live-zone-limits.txt
+            live-result.txt
+          if-no-files-found: warn
