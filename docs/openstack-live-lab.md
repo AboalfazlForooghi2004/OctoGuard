@@ -1,7 +1,7 @@
 # Real OpenStack laboratory (experimental)
 
 The separate `Real OpenStack lab` GitHub workflow provisions DevStack
-(stable/2026.2) on a fresh Ubuntu 26.04 hosted VM with distro OVS/OVN and QEMU.
+(stable/2026.2) on a fresh Ubuntu 24.04 hosted VM with source-built OVN 26.03.0/OVS 3.7.1 and QEMU. Ubuntu 26.04 attempts failed in OS package dependency resolution before OpenStack started.
 This is intentionally not part of the small fast CI gate. It runs actual
 Keystone, Neutron ML2/OVN, Nova, Glance and the OVN controller. Credentials are
 ephemeral; no production endpoint or credentials are required. The runner is
