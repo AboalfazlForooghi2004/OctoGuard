@@ -81,6 +81,8 @@ jobs:
           sudo systemctl start openvswitch-switch
       - run: go build -o octoguard ./cmd/octoguard
       - run: sudo env OCTOGUARD_DISPOSABLE_VM=1 OCTOGUARD_EXPECT_NATIVE_NB=${{ matrix.os == 'ubuntu-26.04' && '1' || '0' }} bash lab/ovn-discovery.sh ./octoguard
+      - if: matrix.os == 'ubuntu-26.04'
+        run: sudo env OCTOGUARD_DISPOSABLE_VM=1 bash lab/ovn-write.sh ./octoguard
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
@@ -91,3 +93,5 @@ jobs:
             ovn-auto.json
             ovn-native-observation.json
             ovn-native-capabilities.json
+            ovn-write-plan.json
+            ovn-write-applied.json
