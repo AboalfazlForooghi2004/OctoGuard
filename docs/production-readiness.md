@@ -6,7 +6,7 @@ not a claim of production readiness. Production writes are not enabled.
 ## Supported experimental scope
 
 One Linux kernel OVS datapath with explicitly provisioned positive limits,
-exclusive ownership, and operator-maintained tenant/zone mappings. OVN,
+exclusive ownership, and operator-maintained tenant/zone mappings. OVN discovery is read-only and returns opaque local allocation keys, not tenant identities. OVN,
 Neutron, offload and userspace datapaths are not supported for writes. The
 OVSDB guard checks known ownership markers and CT zone/default configuration;
 absence of markers is not proof of exclusive ownership. The kernel capacity
@@ -45,7 +45,7 @@ between observations can defeat the safety checks.
 | Full global conntrack pressure and non-OVS traffic | Missing |
 | Established TCP/NAT preservation during churn | Missing |
 | Stable rate-limited controller | Missing |
-| Authoritative OVN/Neutron mapping and lifecycle integration | Missing |
+| Authoritative OVN/Neutron mapping and lifecycle integration | Read-only local discovery; tenant mapping and integration tests missing |
 | Concurrent management ownership and restart/reboot tests | Missing |
 | Independent kernel/OVS compatibility matrix and soak | Missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |

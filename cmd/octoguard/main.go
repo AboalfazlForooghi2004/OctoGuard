@@ -12,6 +12,7 @@ import (
 
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/allocator"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovs"
+ "github.com/AboalfazlForooghi2004/OctoGuard/internal/ovn"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/reconcile"
  "github.com/AboalfazlForooghi2004/OctoGuard/internal/transaction"
 )
@@ -24,7 +25,7 @@ type policy struct {
 
 func run() error {
  dp:=flag.String("datapath","system@ovs-system","explicit kernel datapath")
- mode:=flag.String("mode","inspect","inspect, preflight, plan, apply, or recover")
+ mode:=flag.String("mode","inspect","inspect, ovn-inspect, preflight, plan, apply, or recover")
  config:=flag.String("config","","JSON policy")
  adaptive:=flag.Bool("adaptive",false,"redistribute each tenant's fixed budget according to occupancy")
  lab:=flag.Bool("allow-lab-write",false,"confirm exclusive control of a disposable standalone OVS datapath")
@@ -33,6 +34,10 @@ func run() error {
  ctx,cancel:=context.WithTimeout(context.Background(),30*time.Second)
  defer cancel()
  backend:=ovs.Backend{Datapath:*dp,GuardWrites:true}
+ if *mode=="ovn-inspect" {
+  obs,e:=ovn.Inspect(ctx,backend,ovn.List);if e!=nil{return e}
+  return json.NewEncoder(os.Stdout).Encode(obs)
+ }
  if *mode=="preflight" {
   if e:=ovs.GuardStandalone(ctx);e!=nil{return e}
   k,e:=ovs.ReadKernelCapacity();if e!=nil{return e}

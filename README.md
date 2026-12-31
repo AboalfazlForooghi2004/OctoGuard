@@ -3,7 +3,7 @@
 **Fair connections. Resilient clouds.**
 
 Experimental tenant-aware conntrack budget planner for standalone Linux OVS.
-OpenStack/OVN integration is a future goal, not a supported deployment.
+OpenStack/OVN writes are unsupported. Experimental read-only local OVN zone discovery is available.
 
 ## Scope
 
@@ -20,6 +20,8 @@ using the lab script. No OVN or other limit manager may own this datapath.
 ```sh
 go build -o octoguard ./cmd/octoguard
 ./octoguard -mode inspect
+# On an OVN chassis, read-only opaque allocation keys (not tenant IDs):
+./octoguard -mode ovn-inspect
 ./octoguard -mode plan -config configs/example.json -adaptive
 sudo install -d -m 0700 /var/lib/octoguard-lab
 sudo ./octoguard -mode preflight

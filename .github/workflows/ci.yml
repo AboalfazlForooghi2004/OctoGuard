@@ -55,3 +55,26 @@ jobs:
         with:
           name: ovs-results
           path: ovs-results.json
+  ovn-discovery:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version: stable
+          cache: false
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y openvswitch-switch ovn-central ovn-host
+          sudo modprobe openvswitch
+          sudo systemctl start openvswitch-switch
+      - run: go build -o octoguard ./cmd/octoguard
+      - run: sudo env OCTOGUARD_DISPOSABLE_VM=1 bash lab/ovn-discovery.sh ./octoguard
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: ovn-discovery
+          path: ovn-discovery.json
