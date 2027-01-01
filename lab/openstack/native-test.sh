@@ -142,6 +142,42 @@ if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs unix:/var/run/ov
   echo "unrestricted NB socket remains reachable by unprivileged writer" >&2; exit 1
 fi
 grep -Ei "permission denied|operation not permitted" writer-boundary-nb.txt
+# DevStack also exposes unauthenticated NB/SB TCP listeners. Unix denial
+# alone is not containment. Inventory the exact disposable-lab configuration
+# and fail closed if it changes (including any TLS or additional listener).
+nb_connections="$(sudo ovn-nbctl get-connection)"
+sb_connections="$(sudo ovn-sbctl get-connection)"
+printf 'NB=%s\nSB=%s\n' "$nb_connections" "$sb_connections" | tee writer-boundary-listeners.txt
+[[ "$nb_connections" == "ptcp:6641:0.0.0.0" ]]
+[[ "$sb_connections" == "ptcp:6642:0.0.0.0" ]]
+sudo "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock >/dev/null
+if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock > writer-boundary-sb.txt 2>&1; then
+  echo "unrestricted SB socket remains reachable by unprivileged writer" >&2; exit 1
+fi
+grep -Ei "permission denied|operation not permitted" writer-boundary-sb.txt
+# Read-only positive controls: confirm actual TCP access before containment.
+# This is a disposable environment with no production credentials or data.
+for port in 6641 6642; do
+  timeout 10 sudo "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" >/dev/null
+  timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" > "writer-boundary-before-$port.txt"
+done
+# The dedicated trigger account needs no IP network access. Reject all
+# locally originated IPv4/IPv6 output for its UID, not other service UIDs.
+# Keep the rules until this ephemeral VM is destroyed. The root helper
+# uses the enrolled policy and remains subject to existing validation.
+writer_uid="$(id -u octoguard-writer)"
+[[ "$writer_uid" != 0 ]]
+sudo iptables -I OUTPUT 1 -m owner --uid-owner "$writer_uid" -j REJECT
+sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$writer_uid" -j REJECT
+sudo iptables -C OUTPUT -m owner --uid-owner "$writer_uid" -j REJECT
+sudo ip6tables -C OUTPUT -m owner --uid-owner "$writer_uid" -j REJECT
+for port in 6641 6642; do
+  if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" > "writer-boundary-after-$port.txt" 2>&1; then
+    echo "raw TCP OVSDB access remains reachable" >&2; exit 1
+  fi
+  timeout 10 sudo "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" >/dev/null
+done
+printf '%s\n' REAL_LAB_TCP_BYPASS_BEFORE_CONTAINMENT=true REAL_LAB_TCP_DENIED_AFTER_UID_FILTER=true REAL_LAB_ROOT_TCP_STILL_AVAILABLE=true | tee writer-boundary-network.txt
 if ! sudo -u octoguard-writer sudo -n /usr/libexec/octoguard-apply-enrolled; then
   # Only static audit events are safe for this public CI artifact.
   sudo test ! -f /etc/octoguard/writer-audit.log || sudo cat /etc/octoguard/writer-audit.log | tee writer-boundary-audit.txt

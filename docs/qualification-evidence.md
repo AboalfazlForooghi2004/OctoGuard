@@ -54,3 +54,21 @@ Production blockers are unchanged: supported Neutron ownership of a
 persistent quota across lifecycle operations, server-side scoped write
 authority, independent failure-domain HA, and owner-authorized staging
 canary. Do not merge unqualified native enforcement or certify production.
+
+## Writer rerun: 37c16a44ca4aaa0d4f76c06032c5635a193a9e1f
+
+[CI 53023316854](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53023316854)
+passed 8/8. [DevStack 53023316830](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53023316830)
+passed all steps. Actual job 164181604030 reports REAL_FIXED_WRITER_ALLOWED,
+REAL_RAW_NB_DENIED, REAL_WRITER_RATE_LIMITED, native apply, cross-project
+token denial, controller restart and all three NAT markers. Artifact
+18354487440 was downloaded and inspected; writer-boundary-audit.txt records
+2026-12-31T19:28:50Z enrolled-lab-apply start and exit=0; static result
+and NAT files agree with the job log.
+
+Important limitation: DevStack log configures ptcp:6641:0.0.0.0 and
+ptcp:6642:0.0.0.0; Unix socket denial does not establish TCP/TLS denial.
+The previous run did not probe those transports. The new lab test adds
+read-only TCP positive controls, a UID-scoped network filter, negative
+probes, and root positive controls. Results are pending until CI runs.
+No production gate closed; no server-side authorization claim.
