@@ -43,3 +43,9 @@ fixed helper again. Rules remain until disposable runner destruction.
 This is a local account network filter, not server-side RBAC, TLS identity,
 a protection against a local proxy, or a supported production deployment.
 The new checks require a new observed passing run.
+
+The exact inventory validator accounts for the observed SB output
+`read-write role="" ptcp:6642:0.0.0.0` without accepting other roles,
+modes or additional listeners. Unit fixtures cover annotated/plain output
+and fail-closed rejection of unexpected inventory. This does not grant
+or verify server-side RBAC.

@@ -72,3 +72,16 @@ The previous run did not probe those transports. The new lab test adds
 read-only TCP positive controls, a UID-scoped network filter, negative
 probes, and root positive controls. Results are pending until CI runs.
 No production gate closed; no server-side authorization claim.
+
+## Transport qualification: 5d403d388786a1c40c5b7c36d4221da0e6c3ad19
+
+[CI 53098084032](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53098084032)
+passed 8/8. [DevStack 53098084000](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53098084000)
+failed at the listener inventory assertion, before the TCP probes or UID
+filter. Actual job 164424528021 and downloaded artifact 18385931069 agree:
+NB=ptcp:6641:0.0.0.0; SB=read-write role="" ptcp:6642:0.0.0.0.
+NB Unix denied and all three NAT markers succeeded. No TCP test or new
+writer success claimed. The SB output includes mode and role; strict
+validator now accepts exactly the known annotated or plain representation,
+rejects extra listeners, TLS, other roles/modes, or different addresses.
+Local fixture test and new CI step added; DevStack rerun required.

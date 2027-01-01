@@ -19,6 +19,7 @@ jobs:
           go-version: ${{ matrix.go }}
           cache: false
       - run: go version
+      - run: bash lab/openstack/check-listeners-test.sh
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.txt ./...
       - run: |

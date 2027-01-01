@@ -148,8 +148,7 @@ grep -Ei "permission denied|operation not permitted" writer-boundary-nb.txt
 nb_connections="$(sudo ovn-nbctl get-connection)"
 sb_connections="$(sudo ovn-sbctl get-connection)"
 printf 'NB=%s\nSB=%s\n' "$nb_connections" "$sb_connections" | tee writer-boundary-listeners.txt
-[[ "$nb_connections" == "ptcp:6641:0.0.0.0" ]]
-[[ "$sb_connections" == "ptcp:6642:0.0.0.0" ]]
+bash "$GITHUB_WORKSPACE/lab/openstack/check-listeners.sh" "$nb_connections" "$sb_connections"
 sudo "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock >/dev/null
 if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock > writer-boundary-sb.txt 2>&1; then
   echo "unrestricted SB socket remains reachable by unprivileged writer" >&2; exit 1
