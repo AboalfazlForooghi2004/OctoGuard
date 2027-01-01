@@ -61,9 +61,14 @@ func (c *Client) Get(ctx context.Context,id string)(Port,error){
  if e=d.Decode(&v);e!=nil{return Port{},fmt.Errorf("invalid Neutron port response")}
  var extra any;if d.Decode(&extra)!=io.EOF{return Port{},fmt.Errorf("trailing Neutron data")}
  p:=v.Port
+ if e=validateStablePort(p,id);e!=nil{return Port{},e}
+ return p,nil
+}
+
+func validateStablePort(p Port,id string)error{
  if p.ID!=id||p.Project==""||p.Host==""||p.Revision==nil||*p.Revision<0||
   !strings.HasPrefix(p.Owner,"compute:")||p.VIF!="ovs"||p.VNIC!="normal"||p.Status!="ACTIVE"||p.Profile==nil||len(p.Profile)!=0 {
-  return Port{},fmt.Errorf("port %s is not an eligible, stable compute VIF",id)
+  return fmt.Errorf("port %s is not an eligible, stable compute VIF",id)
  }
- return p,nil
+ return nil
 }
