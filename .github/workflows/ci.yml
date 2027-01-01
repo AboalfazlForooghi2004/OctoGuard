@@ -20,6 +20,7 @@ jobs:
           cache: false
       - run: go version
       - run: bash lab/openstack/check-listeners-test.sh
+      - run: python3 lab/staging/verify-canary-test.py
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.txt ./...
       - run: |

@@ -1,6 +1,6 @@
 # Production readiness gates
 
-Status: **hardening / standalone and native OVN lab only**. This document is a release gate,
+Status: **production qualification / standalone and native OVN lab only**. This document is a release gate,
 not a claim of production readiness. Production writes are not enabled.
 
 ## Supported experimental scope
@@ -41,11 +41,11 @@ between observations can defeat the safety checks.
 | Real OVS admission and dry-run | CI, ten paired trials |
 | Actual process crash after a real OVS write | CI SIGKILL drill |
 | Known OVN ownership marker is denied | CI drill |
-| Full global conntrack pressure and non-OVS traffic | Missing |
-| Established TCP/NAT preservation during churn | 20/20 TCP checks in bounded CI; NAT and churn missing |
+| Full global conntrack pressure and non-OVS traffic | Actual isolated saturation 256/256; see qualification evidence; representative production mix missing |
+| Established TCP/NAT preservation during churn | Real FIP/SNAT/DNAT lab and 30-minute synthetic soak passed; staging workload still missing |
 | Stable rate-limited controller | Bounded read-only shadow mode; autonomous writer missing |
 | Authoritative OVN/Neutron mapping and lifecycle integration | Real OVN discovery; real Keystone/Neutron/Nova single-chassis native apply passed [CI run 52981542862](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/52981542862); multi-chassis and Nova lifecycle remain separate gates |
-| Concurrent management ownership and restart/reboot tests | Missing |
+| Concurrent management ownership and restart/reboot tests | Controller restart and RAFT process failover passed; independent-host reboot and supported Neutron ownership missing |
 | Independent kernel/OVS compatibility matrix and soak | Ubuntu 22.04/24.04/26.04 CI compatibility matrix; production soak remains missing |
 | Production pilot with SLOs, incident and rollback drills | Missing |
 
@@ -84,3 +84,5 @@ soak records actual admissions, established TCP continuity and observed
 kernel conntrack peak. It deliberately does not exhaust the global kernel
 table. Results must be compared with the artifacts, not inferred from the
 presence of tests. Production writes remain lab-only.
+
+See [qualification-evidence.md](qualification-evidence.md) for exact branch-level CI evidence, including real Nova migration, global saturation, and writer transport containment. See [staging-qualification.md](staging-qualification.md) for read-only evidence verification. Neither lab UID filtering nor staged accounting establishes server-side scoped authorization or production readiness.
