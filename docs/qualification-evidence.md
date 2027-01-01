@@ -85,3 +85,15 @@ writer success claimed. The SB output includes mode and role; strict
 validator now accepts exactly the known annotated or plain representation,
 rejects extra listeners, TLS, other roles/modes, or different addresses.
 Local fixture test and new CI step added; DevStack rerun required.
+
+## Transport rerun: 30d68ab2603a57d409a55ee7570a793071c55c54
+
+[CI 53100053433](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53100053433)
+passed 8/8; [DevStack 53100053445](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53100053445)
+passed all steps. Job 164430806041 and downloaded artifact 18386710653
+confirm: NB/SB Unix permission denial; unauthenticated TCP list-dbs before
+filter for both ports; both refused after UID-scoped filter; root TCP
+positive control; fixed writer audit start and exit=0 at 2027-01-01T06:34:28Z;
+rate-limit denial; native apply, foreign project denial, controller restart;
+FIP DNAT, FIP source NAT, router SNAT. This is a real disposable lab, not
+remote server-side RBAC or production staging. No production gate waived.

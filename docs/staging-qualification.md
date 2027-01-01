@@ -28,11 +28,21 @@ groups and ACLs; this fragment cannot revoke other permissions.
 On the approved staging chassis run the repository's
 `lab/staging/read-only-canary.sh` as the observer with
 `OCTOGUARD_APPROVED_STAGING=1` and a new private output directory.
-Default is 60 samples one minute apart. Retain observations and system
+Default is 1441 samples one minute apart (at least 24 hours from first to last). Retain observations and system
 version/topology evidence privately; don't publish tenant identifiers.
 This measures accounting availability, not quota enforcement. Review sample
 completeness, API error budget, workload SLOs and external manager drift.
 No automatic transition to write mode exists.
+
+After collection, run `python3 -I lab/staging/verify-canary.py PRIVATE_OUTPUT_DIR`.
+The offline verifier requires a complete 24-hour series, private regular files,
+strict JSON envelopes, stable backend, and bounded inter-sample gaps. It emits
+only metadata and a SHA-256 evidence digest; it explicitly sets
+`production_authorized=false`. A short smoke run can collect samples but will
+not pass this verifier. Retain the raw evidence privately. The digest detects
+subsequent content changes when compared with a trusted record, not fabricated
+observations or a compromised operator; independent topology, logs, owner
+approval, actual workload SLOs and server-side authorization remain required.
 
 ## Remaining production release gates
 
