@@ -45,3 +45,31 @@ func TestVerifyExternalIDs(t *testing.T){
  n.Revision=nil
  if verifyExternalIDs(good,n)==nil{t.Fatal("missing Neutron revision accepted")}
 }
+
+func TestCASRejectsUnscopedWriteBeforeTransport(t *testing.T){
+ row:=func(id,quota string)Row{return Row{"_uuid":[]any{"uuid",id},"name":"p-"+id,"type":"","options":encodeMap(map[string]string{"ct-zone-limit":quota,"other":"keep"}),"external_ids":encodeMap(map[string]string{"project":"a"})}}
+ cases:=[]struct{name string; edit func([]Row,[]Row)([]Row,[]Row)}{
+  {"empty",func(b,a []Row)([]Row,[]Row){return nil,nil}},
+  {"extra update",func(b,a []Row)([]Row,[]Row){return b,append(a,row("two","30"))}},
+  {"missing update",func(b,a []Row)([]Row,[]Row){return b,nil}},
+  {"duplicate UUID",func(b,a []Row)([]Row,[]Row){return append(b,row("one","20")),append(a,row("one","30"))}},
+  {"foreign UUID",func(b,a []Row)([]Row,[]Row){a[0]["_uuid"]=[]any{"uuid","two"};return b,a}},
+  {"foreign name",func(b,a []Row)([]Row,[]Row){a[0]["name"]="foreign";return b,a}},
+  {"foreign type",func(b,a []Row)([]Row,[]Row){a[0]["type"]="router";return b,a}},
+  {"foreign ownership",func(b,a []Row)([]Row,[]Row){a[0]["external_ids"]=encodeMap(map[string]string{"project":"b"});return b,a}},
+  {"extra column",func(b,a []Row)([]Row,[]Row){a[0]["addresses"]="foreign";return b,a}},
+  {"other option",func(b,a []Row)([]Row,[]Row){a[0]["options"]=encodeMap(map[string]string{"ct-zone-limit":"30","other":"changed"});return b,a}},
+  {"removed option",func(b,a []Row)([]Row,[]Row){a[0]["options"]=encodeMap(map[string]string{"ct-zone-limit":"30"});return b,a}},
+  {"missing quota",func(b,a []Row)([]Row,[]Row){a[0]["options"]=encodeMap(map[string]string{"other":"keep"});return b,a}},
+  {"zero quota",func(b,a []Row)([]Row,[]Row){a[0]=row("one","0");return b,a}},
+  {"overflow quota",func(b,a []Row)([]Row,[]Row){a[0]=row("one","4294967296");return b,a}},
+  {"unlimited baseline",func(b,a []Row)([]Row,[]Row){b[0]=row("one","0");return b,a}},
+ }
+ for _,tc:=range cases{t.Run(tc.name,func(t *testing.T){
+  b,a:=tc.edit([]Row{row("one","20")},[]Row{row("one","30")})
+  d:=DB{Run:func(context.Context,string,...string)([]byte,error){t.Fatal("invalid transaction reached transport");return nil,nil}}
+  if err:=d.CAS(context.Background(),b,a);err==nil{t.Fatal("invalid CAS accepted")}
+ })}
+ // Unchanged enrolled rows must remain eligible for exact preconditions.
+ if err:=validateCAS([]Row{row("one","20")},[]Row{row("one","20")});err!=nil{t.Fatal(err)}
+}

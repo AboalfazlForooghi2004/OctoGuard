@@ -1,7 +1,7 @@
 name: Real OpenStack lab
 on:
   push:
-    branches: [feat/openstack-live-lab, feat/production-qualification, release/qualification]
+    branches: [feat/openstack-live-lab, feat/production-qualification, release/qualification, fix/qualified-writer-boundary]
   workflow_dispatch:
 permissions:
   contents: read
@@ -52,4 +52,6 @@ jobs:
             neutron-quota-overlay.patch
             nat-*.txt
             nat-*.json
+            writer-boundary-*.txt
+            writer-boundary-plan.json
           if-no-files-found: warn

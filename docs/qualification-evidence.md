@@ -25,3 +25,63 @@ least-privilege native write control plane, independent fault-domain HA,
 representative staging traffic and operator-authorized canary. See
 [production-readiness.md](production-readiness.md) and
 [staging-qualification.md](staging-qualification.md).
+
+## Integrated qualification rerun: 97e2fb48c65d89fbf39d6ea73d3f620415b4031f
+
+All six push workflows succeeded: [CI](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016398398),
+[CI](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016548692),
+[DevStack](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016398515),
+[real migration](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016398362),
+[RAFT](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016398360),
+[pressure/soak](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53016398423).
+Job logs confirm migration destination zone 8, limit 30; recovered RAFT
+limits [40, 40]; actual global count 256/256 with 241/320 admissions.
+Soak elapsed 1801.120 seconds: 2305 rounds, 18440/18440 healthy and
+16520/23050 hot admissions, 2305 established TCP checks, peak kernel
+count 1771. These are new measured results for the integrated commit.
+
+## Writer qualification rerun: 24803fbd24b565d7b1942942bacbb54629243451
+
+[CI](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53017200090) passed all eight
+jobs. [DevStack](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53017200124)
+failed: raw NB connection was explicitly denied, but the permitted helper
+invocation returned a generic failure. NAT job step passed. The exact
+helper failure cause was not recorded because diagnostics were suppressed.
+The next revision isolates the binaries and exposes static failure stages
+while retaining private diagnostics; it requires a new successful run.
+
+Production blockers are unchanged: supported Neutron ownership of a
+persistent quota across lifecycle operations, server-side scoped write
+authority, independent failure-domain HA, and owner-authorized staging
+canary. Do not merge unqualified native enforcement or certify production.
+
+## Writer rerun: 37c16a44ca4aaa0d4f76c06032c5635a193a9e1f
+
+[CI 53023316854](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53023316854)
+passed 8/8. [DevStack 53023316830](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53023316830)
+passed all steps. Actual job 164181604030 reports REAL_FIXED_WRITER_ALLOWED,
+REAL_RAW_NB_DENIED, REAL_WRITER_RATE_LIMITED, native apply, cross-project
+token denial, controller restart and all three NAT markers. Artifact
+18354487440 was downloaded and inspected; writer-boundary-audit.txt records
+2026-12-31T19:28:50Z enrolled-lab-apply start and exit=0; static result
+and NAT files agree with the job log.
+
+Important limitation: DevStack log configures ptcp:6641:0.0.0.0 and
+ptcp:6642:0.0.0.0; Unix socket denial does not establish TCP/TLS denial.
+The previous run did not probe those transports. The new lab test adds
+read-only TCP positive controls, a UID-scoped network filter, negative
+probes, and root positive controls. Results are pending until CI runs.
+No production gate closed; no server-side authorization claim.
+
+## Transport qualification: 5d403d388786a1c40c5b7c36d4221da0e6c3ad19
+
+[CI 53098084032](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53098084032)
+passed 8/8. [DevStack 53098084000](https://github.com/AboalfazlForooghi2004/OctoGuard/actions/runs/53098084000)
+failed at the listener inventory assertion, before the TCP probes or UID
+filter. Actual job 164424528021 and downloaded artifact 18385931069 agree:
+NB=ptcp:6641:0.0.0.0; SB=read-write role="" ptcp:6642:0.0.0.0.
+NB Unix denied and all three NAT markers succeeded. No TCP test or new
+writer success claimed. The SB output includes mode and role; strict
+validator now accepts exactly the known annotated or plain representation,
+rejects extra listeners, TLS, other roles/modes, or different addresses.
+Local fixture test and new CI step added; DevStack rerun required.

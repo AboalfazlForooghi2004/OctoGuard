@@ -47,7 +47,7 @@ echo "::add-mask::$OS_AUTH_TOKEN"
 cd "$GITHUB_WORKSPACE"
 sudo install -d -m 0700 /var/lib/octoguard-lab
 policy="$(mktemp)"
-trap 'rm -f "$policy" "$policy.wrong"' EXIT
+trap 'rm -f "$policy" "$policy.wrong" "$policy.next"' EXIT
 printf '{"capacity":100,"reserve":20,"tenants":[{"project_id":"%s","ports":["%s","%s"],"budget":60}]}\n' "$project" "$p1" "$p2" > "$policy"
 run() { sudo --preserve-env=OS_AUTH_TOKEN,OS_NETWORK_ENDPOINT "$bin" "$@"; }
 for i in $(seq 1 60); do
@@ -106,4 +106,86 @@ if ! run -mode ovn-plan -allow-ovn-lab-write -config "$policy" > live-controller
   exit 1
 fi
 for p in "$p1" "$p2"; do [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 30 ]]; done
+# Prove a restricted local principal can trigger only the root-enrolled fixed
+# policy; the privileged helper itself is still a trusted lab-only NB writer.
+[[ "${RUNNER_ENVIRONMENT:-}" == github-hosted ]]
+sudo test ! -e /etc/octoguard
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin octoguard-writer
+sudo install -d -m 0700 /etc/octoguard
+sudo install -d -m 0755 /usr/libexec
+sudo install -d -m 0700 /etc/octoguard/bin
+sudo install -m 0700 "$bin" /etc/octoguard/octoguard
+# Copy the exact source-built lab tools from the trusted runner before
+# enrollment. The privileged child never searches the runner's PATH.
+for tool in ovs-vsctl ovsdb-client ovs-appctl ovn-appctl ovs-ofctl ovn-nbctl ovn-sbctl ovs-dpctl; do
+  sudo install -m 0700 "$(command -v "$tool")" "/etc/octoguard/bin/$tool"
+done
+sudo install -m 0755 "$GITHUB_WORKSPACE/deploy/writer/octoguard-apply-enrolled" /usr/libexec/octoguard-apply-enrolled
+sudo install -m 0440 "$GITHUB_WORKSPACE/deploy/writer/octoguard-writer.sudoers" /etc/sudoers.d/octoguard-writer
+sudo visudo -cf /etc/sudoers.d/octoguard-writer
+for f in enrolled-policy.json neutron-token neutron-endpoint lab-only; do sudo install -m 0600 /dev/null "/etc/octoguard/$f"; done
+sed 's/"budget":60/"budget":64/' "$policy" > "$policy.next"
+sudo tee /etc/octoguard/enrolled-policy.json < "$policy.next" >/dev/null
+printf "%s" "$OS_AUTH_TOKEN" | sudo tee /etc/octoguard/neutron-token >/dev/null
+printf "%s" "$OS_NETWORK_ENDPOINT" | sudo tee /etc/octoguard/neutron-endpoint >/dev/null
+echo "DISPOSABLE LAB ONLY" | sudo tee /etc/octoguard/lab-only >/dev/null
+deny() { if "$@" >/dev/null 2>&1; then echo "unexpected writer privilege: $1" >&2; exit 1; fi; }
+deny sudo -u octoguard-writer test -r /etc/octoguard/neutron-token
+deny sudo -u octoguard-writer sudo -n /usr/libexec/octoguard-apply-enrolled --arbitrary
+deny sudo -u octoguard-writer test -x /etc/octoguard/octoguard
+deny sudo -u octoguard-writer sudo -n /etc/octoguard/octoguard -mode capabilities
+deny sudo -u octoguard-writer sudo -n /bin/sh -c true
+# Prove the local principal cannot connect to the actual NB socket directly.
+ovsdb_client="$(command -v ovsdb-client)"
+sudo "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnnb_db.sock >/dev/null
+if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnnb_db.sock > writer-boundary-nb.txt 2>&1; then
+  echo "unrestricted NB socket remains reachable by unprivileged writer" >&2; exit 1
+fi
+grep -Ei "permission denied|operation not permitted" writer-boundary-nb.txt
+# DevStack also exposes unauthenticated NB/SB TCP listeners. Unix denial
+# alone is not containment. Inventory the exact disposable-lab configuration
+# and fail closed if it changes (including any TLS or additional listener).
+nb_connections="$(sudo ovn-nbctl get-connection)"
+sb_connections="$(sudo ovn-sbctl get-connection)"
+printf 'NB=%s\nSB=%s\n' "$nb_connections" "$sb_connections" | tee writer-boundary-listeners.txt
+bash "$GITHUB_WORKSPACE/lab/openstack/check-listeners.sh" "$nb_connections" "$sb_connections"
+sudo "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock >/dev/null
+if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs unix:/var/run/ovn/ovnsb_db.sock > writer-boundary-sb.txt 2>&1; then
+  echo "unrestricted SB socket remains reachable by unprivileged writer" >&2; exit 1
+fi
+grep -Ei "permission denied|operation not permitted" writer-boundary-sb.txt
+# Read-only positive controls: confirm actual TCP access before containment.
+# This is a disposable environment with no production credentials or data.
+for port in 6641 6642; do
+  timeout 10 sudo "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" >/dev/null
+  timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" > "writer-boundary-before-$port.txt"
+done
+# The dedicated trigger account needs no IP network access. Reject all
+# locally originated IPv4/IPv6 output for its UID, not other service UIDs.
+# Keep the rules until this ephemeral VM is destroyed. The root helper
+# uses the enrolled policy and remains subject to existing validation.
+writer_uid="$(id -u octoguard-writer)"
+[[ "$writer_uid" != 0 ]]
+sudo iptables -I OUTPUT 1 -m owner --uid-owner "$writer_uid" -j REJECT
+sudo ip6tables -I OUTPUT 1 -m owner --uid-owner "$writer_uid" -j REJECT
+sudo iptables -C OUTPUT -m owner --uid-owner "$writer_uid" -j REJECT
+sudo ip6tables -C OUTPUT -m owner --uid-owner "$writer_uid" -j REJECT
+for port in 6641 6642; do
+  if timeout 10 sudo -u octoguard-writer "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" > "writer-boundary-after-$port.txt" 2>&1; then
+    echo "raw TCP OVSDB access remains reachable" >&2; exit 1
+  fi
+  timeout 10 sudo "$ovsdb_client" list-dbs "tcp:127.0.0.1:$port" >/dev/null
+done
+printf '%s\n' REAL_LAB_TCP_BYPASS_BEFORE_CONTAINMENT=true REAL_LAB_TCP_DENIED_AFTER_UID_FILTER=true REAL_LAB_ROOT_TCP_STILL_AVAILABLE=true | tee writer-boundary-network.txt
+if ! sudo -u octoguard-writer sudo -n /usr/libexec/octoguard-apply-enrolled; then
+  # Only static audit events are safe for this public CI artifact.
+  sudo test ! -f /etc/octoguard/writer-audit.log || sudo cat /etc/octoguard/writer-audit.log | tee writer-boundary-audit.txt
+  exit 1
+fi
+for p in "$p1" "$p2"; do [[ "$(sudo ovn-nbctl get Logical_Switch_Port "$p" options:ct-zone-limit | tr -d '"')" == 32 ]]; done
+deny sudo -u octoguard-writer sudo -n /usr/libexec/octoguard-apply-enrolled
+run -mode ovn-plan -allow-ovn-lab-write -config "$policy.next" > writer-boundary-plan.json
+sudo cat /etc/octoguard/writer-audit.log > writer-boundary-audit.txt
+sudo rm -f /etc/octoguard/neutron-token
+printf "%s\n" REAL_FIXED_WRITER_ALLOWED=true REAL_RAW_NB_DENIED=true REAL_WRITER_RATE_LIMITED=true | tee writer-boundary-result.txt
 printf '%s\n' 'REAL_KEYSTONE_NEUTRON_NOVA_OVN_NATIVE_APPLY=true' 'REAL_NEUTRON_CROSS_PROJECT_TOKEN_DENIED=true' 'REAL_OVN_CONTROLLER_RESTART_RECOVERED=true' | tee live-result.txt
